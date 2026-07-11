@@ -1,0 +1,3162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>TRIP MACHINE — parametric visual synth</title>
+<style>
+  :root {
+    --panel: #101014;
+    --panel-edge: #26262e;
+    --ink: #d8d8e0;
+    --ink-dim: #6d6d7a;
+    --led: #ffb454;
+    --led-dim: #7a5628;
+    --mono: "SF Mono", "Cascadia Code", Consolas, Menlo, monospace;
+  }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: #000; }
+  canvas#stage { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; touch-action: none; }
+
+  /* ---- control rack ---- */
+  #rack {
+    position: fixed; top: 12px; left: 12px;
+    width: 268px; max-height: calc(100vh - 24px);
+    overflow-y: auto;
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
+    backdrop-filter: blur(10px);
+    border: 1px solid var(--panel-edge);
+    border-radius: 6px;
+    font-family: var(--mono);
+    color: var(--ink);
+    padding: 14px 16px 16px;
+    transition: transform .25s ease, opacity .25s ease;
+    scrollbar-width: thin;
+  }
+  #rack.hidden { transform: translateX(-110%); opacity: 0; pointer-events: none; }
+
+  #rack h1 {
+    font-size: 12px; font-weight: 600; letter-spacing: .22em;
+    color: var(--led);
+    display: flex; align-items: center; gap: 8px;
+    margin-bottom: 2px;
+  }
+  #rack h1::before {
+    content: ""; width: 7px; height: 7px; border-radius: 50%;
+    background: var(--led); box-shadow: 0 0 6px var(--led);
+    animation: blink 2.4s infinite;
+  }
+  @keyframes blink { 0%,92%,100% {opacity:1} 96% {opacity:.35} }
+  #seed-readout { font-size: 10px; color: var(--ink-dim); margin-bottom: 12px; letter-spacing: .08em; }
+
+  .module { border-top: 1px solid var(--panel-edge); padding-top: 10px; margin-top: 10px; }
+  .module-label {
+    font-size: 9px; letter-spacing: .28em; color: var(--ink-dim);
+    text-transform: uppercase; margin-bottom: 8px;
+    cursor: pointer; user-select: none;
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .module-label:hover { color: var(--led); }
+  .module-label::after { content: '▾'; opacity: .55; font-size: 8px; }
+  .module.closed .module-label::after { content: '▸'; }
+  .module.closed .module-body { display: none; }
+  #m-sound {
+    position: fixed; right: 16px; bottom: 16px; z-index: 20;
+    width: 54px; height: 54px; border-radius: 50%;
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
+    border: 1px solid var(--panel-edge);
+    color: var(--ink-dim); font-size: 24px; font-family: var(--mono);
+    display: none; align-items: center; justify-content: center;
+  }
+  #m-sound.show { display: flex; }
+  #m-sound.on {
+    color: var(--led); border-color: var(--led);
+    box-shadow: 0 0 14px rgba(255, 180, 84, .45);
+  }
+  button.recording {
+    border-color: #ff5555 !important; color: #ff5555 !important;
+    animation: recpulse 1.2s infinite;
+  }
+  @keyframes recpulse { 0%,100% { opacity: 1; } 50% { opacity: .55; } }
+  #patch-out { font-size: 9.5px; color: var(--ink-dim); line-height: 1.6; margin-top: 4px; }
+  #patch-out .pcable { color: var(--ink); }
+  .ctl { margin-bottom: 9px; }
+  .ctl-row { display: flex; justify-content: space-between; font-size: 10.5px; margin-bottom: 3px; }
+  .ctl-row .val { color: var(--led); font-variant-numeric: tabular-nums; }
+
+  input[type=range] {
+    -webkit-appearance: none; appearance: none;
+    width: 100%; height: 16px; background: transparent; cursor: pointer;
+  }
+  input[type=range]::-webkit-slider-runnable-track {
+    height: 3px; background: var(--led-dim); border-radius: 2px;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; appearance: none;
+    width: 13px; height: 13px; margin-top: -5px;
+    border-radius: 50%; background: var(--panel);
+    border: 2px solid var(--led);
+    box-shadow: 0 0 5px rgba(255,180,84,.5);
+  }
+  input[type=range]::-moz-range-track { height: 3px; background: var(--led-dim); border-radius: 2px; }
+  input[type=range]::-moz-range-thumb {
+    width: 11px; height: 11px; border-radius: 50%;
+    background: var(--panel); border: 2px solid var(--led);
+    box-shadow: 0 0 5px rgba(255,180,84,.5);
+  }
+  input[type=range]:focus-visible { outline: 1px dashed var(--led); outline-offset: 2px; }
+
+  select {
+    width: 100%; font-family: var(--mono); font-size: 11px;
+    background: #17171d; color: var(--ink);
+    border: 1px solid var(--panel-edge); border-radius: 3px;
+    padding: 4px 6px;
+  }
+
+  .btn-row { display: flex; gap: 6px; margin-top: 12px; }
+  button {
+    flex: 1; font-family: var(--mono); font-size: 10.5px; letter-spacing: .1em;
+    background: #17171d; color: var(--ink);
+    border: 1px solid var(--panel-edge); border-radius: 3px;
+    padding: 7px 4px; cursor: pointer;
+  }
+  button:hover { border-color: var(--led); color: var(--led); }
+  button:focus-visible { outline: 1px dashed var(--led); outline-offset: 2px; }
+  button.primary { border-color: var(--led-dim); color: var(--led); }
+
+  #toggle-rack {
+    position: fixed; top: 12px; left: 12px; z-index: 10;
+    width: 34px; height: 34px; flex: none;
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
+    border: 1px solid var(--panel-edge); border-radius: 6px;
+    color: var(--led); font-size: 14px; font-family: var(--mono);
+    display: none; align-items: center; justify-content: center;
+  }
+  #toggle-rack.show { display: flex; }
+
+  .lib-row {
+    display: flex; align-items: center; gap: 6px;
+    font-size: 10.5px; padding: 4px 2px;
+    border-bottom: 1px dashed var(--panel-edge);
+  }
+  .lib-row .name {
+    flex: 1; cursor: pointer; color: var(--ink);
+    overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .lib-row .name:hover { color: var(--led); }
+  .lib-row .del { cursor: pointer; color: var(--ink-dim); padding: 0 3px; }
+  .lib-row .del:hover { color: #ff6b6b; }
+  #lib-empty { font-size: 10px; color: var(--ink-dim); padding: 4px 2px; }
+
+  #hint {
+    position: fixed; bottom: 10px; right: 14px;
+    font-family: var(--mono); font-size: 10px; letter-spacing: .12em;
+    color: var(--ink-dim); user-select: none; pointer-events: none;
+  }
+</style>
+</head>
+<body>
+<canvas id="stage"></canvas>
+
+<button id="toggle-rack" title="Show controls">◧</button>
+
+<div id="rack">
+  <h1>TRIP MACHINE</h1>
+  <div id="seed-readout">seed —</div>
+
+  <div class="btn-row" style="margin: 0 0 4px">
+    <button id="btn-random" class="primary">RANDOMIZE</button>
+    <button id="btn-reseed">RESEED</button>
+    <button id="btn-pause">PAUSE</button>
+  </div>
+  <div class="btn-row" style="margin: 0 0 4px">
+    <button id="btn-rec" title="record video + audio → .webm (one click to start, one to stop)">&#9679; REC</button>
+    <button id="btn-snap" title="save a still image → .png">SNAP</button>
+  </div>
+
+  <div class="module" style="border-top:none;padding-top:0;margin-top:0;">
+    <div class="module-label">Engine</div>
+    <div class="ctl">
+      <div class="ctl-row"><span>mode</span></div>
+      <select id="p-mode">
+        <option value="orbit">orbiters</option>
+        <option value="flow">flow field</option>
+        <option value="harmono">harmonograph</option>
+        <option value="attractor">strange attractor</option>
+        <option value="swarm">swarm (boids)</option>
+        <option value="rose">maurer rose</option>
+        <option value="phyllo">phyllotaxis</option>
+        <option value="lattice">lattice</option>
+        <option value="sphere3d">sphere (3D)</option>
+        <option value="torus3d">torus knot (3D)</option>
+        <option value="cube3d">cube lattice (3D)</option>
+      </select>
+    </div>
+    <div class="ctl"><div class="ctl-row"><span>agents</span><span class="val" id="v-count"></span></div>
+      <input type="range" id="p-count" min="20" max="600" step="10" value="180"></div>
+    <div class="ctl"><div class="ctl-row"><span>speed</span><span class="val" id="v-speed"></span></div>
+      <input type="range" id="p-speed" min="0" max="3" step="0.05" value="1"></div>
+    <div class="ctl"><div class="ctl-row"><span>chaos (noise)</span><span class="val" id="v-chaos"></span></div>
+      <input type="range" id="p-chaos" min="0" max="1" step="0.01" value="0.35"></div>
+    <div class="ctl"><div class="ctl-row"><span>complexity</span><span class="val" id="v-complex"></span></div>
+      <input type="range" id="p-complex" min="1" max="8" step="1" value="3"></div>
+  </div>
+
+  <div class="module">
+    <div class="module-label">Geometry</div>
+    <div class="ctl">
+      <div class="ctl-row"><span>element</span></div>
+      <select id="p-element">
+        <option value="dots">dots</option>
+        <option value="streaks">streaks</option>
+        <option value="poly">polygons</option>
+        <option value="web">web</option>
+      </select>
+    </div>
+    <div class="ctl">
+      <div class="ctl-row"><span>layer B engine</span></div>
+      <select id="p-modeb">
+        <option value="off">off</option>
+        <option value="orbit">orbiters</option>
+        <option value="flow">flow field</option>
+        <option value="harmono">harmonograph</option>
+        <option value="attractor">strange attractor</option>
+        <option value="swarm">swarm (boids)</option>
+        <option value="rose">maurer rose</option>
+        <option value="phyllo">phyllotaxis</option>
+        <option value="lattice">lattice</option>
+        <option value="sphere3d">sphere (3D)</option>
+        <option value="torus3d">torus knot (3D)</option>
+        <option value="cube3d">cube lattice (3D)</option>
+      </select>
+    </div>
+    <div class="ctl">
+      <div class="ctl-row"><span>layer B element</span></div>
+      <select id="p-elemb">
+        <option value="dots">dots</option>
+        <option value="streaks" selected>streaks</option>
+        <option value="poly">polygons</option>
+        <option value="web">web</option>
+      </select>
+    </div>
+    <div class="ctl"><div class="ctl-row"><span>layer B share</span><span class="val" id="v-mixb"></span></div>
+      <input type="range" id="p-mixb" min="0" max="1" step="0.01" value="0.35"></div>
+    <div class="ctl"><div class="ctl-row"><span>layer B scale</span><span class="val" id="v-scaleb"></span></div>
+      <input type="range" id="p-scaleb" min="0.3" max="1.6" step="0.01" value="0.7"></div>
+    <div class="ctl"><div class="ctl-row"><span>layer B hue shift</span><span class="val" id="v-hueb"></span></div>
+      <input type="range" id="p-hueb" min="0" max="180" step="1" value="60"></div>
+    <div class="ctl"><div class="ctl-row"><span>symmetry (fold)</span><span class="val" id="v-sym"></span></div>
+      <input type="range" id="p-sym" min="1" max="12" step="1" value="5"></div>
+    <div class="ctl"><div class="ctl-row"><span>scale</span><span class="val" id="v-scale"></span></div>
+      <input type="range" id="p-scale" min="0.2" max="1.4" step="0.02" value="0.8"></div>
+    <div class="ctl"><div class="ctl-row"><span>stroke size</span><span class="val" id="v-size"></span></div>
+      <input type="range" id="p-size" min="0.5" max="8" step="0.1" value="2"></div>
+  </div>
+
+  <div class="module">
+    <div class="module-label">Canvas FX</div>
+    <div class="ctl">
+      <div class="ctl-row"><span>blend</span></div>
+      <select id="p-blend">
+        <option value="glow">glow (additive)</option>
+        <option value="paint">paint (opaque)</option>
+        <option value="xray">x-ray (screen)</option>
+        <option value="diff">difference</option>
+      </select>
+    </div>
+    <div class="ctl"><div class="ctl-row"><span>feedback zoom</span><span class="val" id="v-feedzoom"></span></div>
+      <input type="range" id="p-feedzoom" min="-1" max="1" step="0.01" value="0"></div>
+    <div class="ctl"><div class="ctl-row"><span>feedback spin</span><span class="val" id="v-feedrot"></span></div>
+      <input type="range" id="p-feedrot" min="-1" max="1" step="0.01" value="0"></div>
+    <div class="ctl"><div class="ctl-row"><span>bg tint</span><span class="val" id="v-bgtint"></span></div>
+      <input type="range" id="p-bgtint" min="0" max="1" step="0.01" value="0"></div>
+    <div class="ctl"><div class="ctl-row"><span>grain</span><span class="val" id="v-grain"></span></div>
+      <input type="range" id="p-grain" min="0" max="1" step="0.01" value="0"></div>
+  </div>
+
+  <div class="module">
+    <div class="module-label">Explorer</div>
+    <div class="ctl" style="font-size:10.5px;margin-bottom:6px">
+      score <span id="score-now" class="val">0</span> &nbsp;·&nbsp; best <span id="score-best" class="val">—</span>
+    </div>
+    <div class="btn-row" style="margin-top:0">
+      <button id="btn-seek" class="primary">SEEK</button>
+      <button id="btn-probe">PROBE</button>
+    </div>
+    <div id="probe-out" style="font-size:9.5px;color:var(--ink-dim);margin-top:6px;line-height:1.5"></div>
+  </div>
+
+  <div class="module">
+    <div class="module-label">Color</div>
+    <div class="ctl">
+      <div class="ctl-row"><span>palette</span></div>
+      <select id="p-palette">
+        <option value="spectrum">spectrum (full HSL)</option>
+        <option value="ember">ember</option>
+        <option value="glacier">glacier</option>
+        <option value="vapor">vapor</option>
+        <option value="botanic">botanic</option>
+        <option value="rothko">rothko</option>
+        <option value="noir">noir</option>
+        <option value="neon">neon</option>
+      </select>
+    </div>
+    <div class="ctl"><div class="ctl-row"><span>hue base</span><span class="val" id="v-hue"></span></div>
+      <input type="range" id="p-hue" min="0" max="360" step="1" value="200"></div>
+    <div class="ctl"><div class="ctl-row"><span>hue spread</span><span class="val" id="v-spread"></span></div>
+      <input type="range" id="p-spread" min="0" max="360" step="1" value="120"></div>
+    <div class="ctl"><div class="ctl-row"><span>hue drift /s</span><span class="val" id="v-drift"></span></div>
+      <input type="range" id="p-drift" min="0" max="60" step="1" value="8"></div>
+    <div class="ctl"><div class="ctl-row"><span>persistence (trails)</span><span class="val" id="v-fade"></span></div>
+      <input type="range" id="p-fade" min="0" max="0.98" step="0.01" value="0.9"></div>
+  </div>
+
+  <div class="module">
+    <div class="module-label">Drift — autopilot</div>
+    <div class="ctl">
+      <button id="btn-drift" style="width:100%">AUTO-DRIFT: OFF</button>
+    </div>
+    <div class="ctl"><div class="ctl-row"><span>drift rate</span><span class="val" id="v-driftrate"></span></div>
+      <input type="range" id="p-driftrate" min="0" max="1" step="0.01" value="0.4"></div>
+  </div>
+
+  <div class="module">
+    <div class="module-label">Pointer</div>
+    <div class="ctl">
+      <div class="ctl-row"><span>field mode</span></div>
+      <select id="p-pmode">
+        <option value="lens">lens — attract / hold repels</option>
+        <option value="vortex">vortex — swirl / hold reverses</option>
+        <option value="ripple">ripple — click drops waves</option>
+      </select>
+    </div>
+    <div class="ctl"><div class="ctl-row"><span>force</span><span class="val" id="v-force"></span></div>
+      <input type="range" id="p-force" min="0" max="1" step="0.01" value="0.5"></div>
+    <div class="ctl"><div class="ctl-row"><span>field radius</span><span class="val" id="v-radius"></span></div>
+      <input type="range" id="p-radius" min="0.05" max="0.6" step="0.01" value="0.25"></div>
+  </div>
+
+  <div class="module">
+    <div class="module-label">Synth</div>
+    <div class="ctl">
+      <button id="btn-sound" style="width:100%">SOUND: OFF</button>
+    </div>
+    <div class="ctl">
+      <div class="ctl-row"><span>soundscape</span></div>
+      <select id="p-scape">
+        <option value="cathedral">cathedral</option>
+        <option value="swarm">swarm</option>
+        <option value="machine">machine</option>
+        <option value="abyss">abyss</option>
+        <option value="sirens">sirens</option>
+        <option value="glitch">glitch</option>
+        <option value="dub">dub</option>
+        <option value="acid">acid</option>
+        <option value="gamelan">gamelan</option>
+        <option value="tundra">tundra</option>
+      </select>
+    </div>
+    <div class="ctl"><div class="ctl-row"><span>volume</span><span class="val" id="v-volume"></span></div>
+      <input type="range" id="p-volume" min="0" max="1" step="0.01" value="0.6"></div>
+    <div class="ctl"><div class="ctl-row"><span>seq density</span><span class="val" id="v-density"></span></div>
+      <input type="range" id="p-density" min="0" max="1" step="0.01" value="0.5"></div>
+    <div class="ctl"><div class="ctl-row"><span>drums</span><span class="val" id="v-drums"></span></div>
+      <input type="range" id="p-drums" min="0" max="1" step="0.01" value="0.6"></div>
+    <div class="ctl"><div class="ctl-row"><span>bass</span><span class="val" id="v-bass"></span></div>
+      <input type="range" id="p-bass" min="0" max="1" step="0.01" value="0.55"></div>
+    <div class="ctl"><div class="ctl-row"><span>duck (sidechain)</span><span class="val" id="v-duck"></span></div>
+      <input type="range" id="p-duck" min="0" max="1" step="0.01" value="0.35"></div>
+    <div class="ctl"><div class="ctl-row"><span>shuffle</span><span class="val" id="v-shuffle"></span></div>
+      <input type="range" id="p-shuffle" min="0" max="1" step="0.01" value="0"></div>
+    <div class="ctl"><div class="ctl-row"><span>fills</span><span class="val" id="v-fills"></span></div>
+      <input type="range" id="p-fills" min="0" max="1" step="0.01" value="0.5"></div>
+    <div class="ctl"><div class="ctl-row"><span>ghost notes</span><span class="val" id="v-ghost"></span></div>
+      <input type="range" id="p-ghost" min="0" max="1" step="0.01" value="0.25"></div>
+    <div class="ctl"><div class="ctl-row"><span>kit tuning</span><span class="val" id="v-kit"></span></div>
+      <input type="range" id="p-kit" min="0" max="1" step="0.01" value="0.5"></div>
+    <div class="ctl"><div class="ctl-row"><span>arrange (8-bar arc)</span><span class="val" id="v-arrange"></span></div>
+      <input type="range" id="p-arrange" min="0" max="1" step="0.01" value="0.3"></div>
+    <div class="ctl">
+      <div class="ctl-row"><span>drone wave</span></div>
+      <select id="p-wave">
+        <option value="brass">brass</option>
+        <option value="glass">glass</option>
+        <option value="organ">organ</option>
+        <option value="fractal">fractal</option>
+        <option value="saw">saw</option>
+        <option value="metal">metal</option>
+        <option value="hollow">hollow</option>
+        <option value="vox">vox</option>
+      </select>
+    </div>
+    <div class="ctl"><div class="ctl-row"><span>drone fm</span><span class="val" id="v-fm"></span></div>
+      <input type="range" id="p-fm" min="0" max="1" step="0.01" value="0.4"></div>
+    <div class="ctl"><div class="ctl-row"><span>choir</span><span class="val" id="v-choir"></span></div>
+      <input type="range" id="p-choir" min="0" max="1" step="0.01" value="0.3"></div>
+    <div class="ctl"><div class="ctl-row"><span>lfo 1 rate</span><span class="val" id="v-lfo1"></span></div>
+      <input type="range" id="p-lfo1" min="0" max="1" step="0.01" value="0.3"></div>
+    <div class="ctl"><div class="ctl-row"><span>lfo 2 rate</span><span class="val" id="v-lfo2"></span></div>
+      <input type="range" id="p-lfo2" min="0" max="1" step="0.01" value="0.15"></div>
+    <div class="ctl"><div class="ctl-row"><span>wavefold</span><span class="val" id="v-fold"></span></div>
+      <input type="range" id="p-fold" min="0" max="1" step="0.01" value="0.25"></div>
+    <div class="ctl"><div class="ctl-row"><span>glide</span><span class="val" id="v-glide"></span></div>
+      <input type="range" id="p-glide" min="0" max="1" step="0.01" value="0.2"></div>
+    <div class="ctl"><div class="ctl-row"><span>attack</span><span class="val" id="v-attack"></span></div>
+      <input type="range" id="p-attack" min="0" max="1" step="0.01" value="0.1"></div>
+    <div class="ctl"><div class="ctl-row"><span>detune</span><span class="val" id="v-detune"></span></div>
+      <input type="range" id="p-detune" min="0" max="1" step="0.01" value="0.25"></div>
+    <div class="ctl"><div class="ctl-row"><span>grain texture</span><span class="val" id="v-texture"></span></div>
+      <input type="range" id="p-texture" min="0" max="1" step="0.01" value="0.3"></div>
+    <div class="btn-row" style="margin-top:4px">
+      <button id="btn-repatch">REPATCH</button>
+      <button id="btn-rephrase">REPHRASE</button>
+    </div>
+    <div id="seq-readout" style="font-size:9.5px;color:var(--ink-dim);margin-top:5px"></div>
+    <div id="patch-out"></div>
+  </div>
+
+  <div class="module">
+    <div class="module-label">Microphone</div>
+    <div class="ctl">
+      <button id="btn-mic" style="width:100%">MIC: OFF</button>
+    </div>
+    <div class="ctl"><div class="ctl-row"><span>sensitivity</span><span class="val" id="v-micsens"></span></div>
+      <input type="range" id="p-micsens" min="0" max="1" step="0.01" value="0.5"></div>
+    <div class="ctl"><div class="ctl-row"><span>reactivity</span><span class="val" id="v-micreact"></span></div>
+      <input type="range" id="p-micreact" min="0" max="1" step="0.01" value="0.6"></div>
+  </div>
+
+  <div class="module">
+    <div class="module-label">FX Rack</div>
+    <div class="ctl"><div class="ctl-row"><span>ring mod</span><span class="val" id="v-ring"></span></div>
+      <input type="range" id="p-ring" min="0" max="1" step="0.01" value="0"></div>
+    <div class="ctl"><div class="ctl-row"><span>bitcrush</span><span class="val" id="v-crush"></span></div>
+      <input type="range" id="p-crush" min="0" max="1" step="0.01" value="0"></div>
+    <div class="ctl"><div class="ctl-row"><span>phaser</span><span class="val" id="v-phaser"></span></div>
+      <input type="range" id="p-phaser" min="0" max="1" step="0.01" value="0.25"></div>
+    <div class="ctl"><div class="ctl-row"><span>tremolo</span><span class="val" id="v-trem"></span></div>
+      <input type="range" id="p-trem" min="0" max="1" step="0.01" value="0"></div>
+    <div class="ctl"><div class="ctl-row"><span>sample &amp; hold</span><span class="val" id="v-snh"></span></div>
+      <input type="range" id="p-snh" min="0" max="1" step="0.01" value="0"></div>
+  </div>
+
+  <div class="module">
+    <div class="module-label">Library</div>
+    <div class="btn-row" style="margin-top:0">
+      <button id="btn-save" class="primary">SAVE STATE</button>
+    </div>
+    <div id="lib-list"><div id="lib-empty">no saved states yet</div></div>
+    <div class="btn-row">
+      <button id="btn-morph" title="morph through all saved states in a loop (12s morph, 8s hold)">&#9654; MORPH SET</button>
+    </div>
+    <div class="btn-row">
+      <button id="btn-export">EXPORT</button>
+      <button id="btn-import">IMPORT</button>
+    </div>
+    <input type="file" id="lib-file" accept=".json" style="display:none">
+  </div>
+</div>
+
+<div id="hint">move — attract · hold — repel · S — sound · M — mic · D — drift · H — hide panel · R — randomize · space — pause</div>
+
+<script>
+"use strict";
+
+/* ============================================================
+   TRIP MACHINE
+   Architecture notes (for adding sound later):
+   - `P` is the single source of truth for all parameters.
+   - `rand` is a seeded PRNG; `reseed()` rebuilds agents deterministically.
+   - `tick(t, dt)` is the one heartbeat — an audio engine can subscribe
+     to the same params + clock (e.g., map P.hue to filter cutoff,
+     agent positions to oscillator detune, etc.)
+   ============================================================ */
+
+const canvas = document.getElementById('stage');
+const ctx = canvas.getContext('2d');
+const bufCanvas = document.createElement('canvas');   // video-feedback scratch
+const bufCtx = bufCanvas.getContext('2d');
+let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+
+function resize() {
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = W * DPR; canvas.height = H * DPR;
+  bufCanvas.width = canvas.width; bufCanvas.height = canvas.height;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+}
+window.addEventListener('resize', resize);
+resize();
+
+/* ---------- seeded randomness ---------- */
+let seed = (Math.random() * 0xffffffff) >>> 0;
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+let rand = mulberry32(seed);
+let seedPh = 0, atA = 2, atB = -2, atC = 1.6, atD = -2, swarmCX = 0, swarmCY = 0, roseD = 71;
+
+/* ---------- lightweight value noise (2D, tileable enough) ---------- */
+const NG = 256, perm = new Uint8Array(NG * 2), grads = new Float32Array(NG * 2);
+function buildNoise(r) {
+  for (let i = 0; i < NG; i++) perm[i] = i;
+  for (let i = NG - 1; i > 0; i--) {
+    const j = (r() * (i + 1)) | 0;
+    [perm[i], perm[j]] = [perm[j], perm[i]];
+  }
+  for (let i = 0; i < NG; i++) {
+    perm[NG + i] = perm[i];
+    const a = r() * Math.PI * 2;
+    grads[i * 2] = Math.cos(a); grads[i * 2 + 1] = Math.sin(a);
+  }
+}
+function fade(t) { return t * t * t * (t * (t * 6 - 15) + 10); }
+function noise2(x, y) {
+  const X = Math.floor(x) & (NG - 1), Y = Math.floor(y) & (NG - 1);
+  x -= Math.floor(x); y -= Math.floor(y);
+  const u = fade(x), v = fade(y);
+  function g(hash, dx, dy) { const h = hash & (NG - 1); return grads[h * 2] * dx + grads[h * 2 + 1] * dy; }
+  const aa = perm[perm[X] + Y], ab = perm[perm[X] + Y + 1];
+  const ba = perm[perm[X + 1] + Y], bb = perm[perm[X + 1] + Y + 1];
+  const lerp = (a, b, t) => a + (b - a) * t;
+  return lerp(
+    lerp(g(aa, x, y), g(ba, x - 1, y), u),
+    lerp(g(ab, x, y - 1), g(bb, x - 1, y - 1), u), v);
+}
+
+/* ---------- parameters ---------- */
+const P = {
+  mode: 'orbit',
+  count: 180, speed: 1, chaos: 0.35, complex: 3,
+  sym: 5, scale: 0.8, size: 2,
+  hue: 200, spread: 120, drift: 8, fade: 0.9,
+  force: 0.5, radius: 0.25,
+  volume: 0.6, density: 0.5, wave: 'brass', fm: 0.4, choir: 0.3,
+  element: 'dots', autodrift: false, driftrate: 0.4, scape: 'cathedral',
+  ring: 0, crush: 0, phaser: 0.25, trem: 0, snh: 0, pmode: 'lens',
+  micsens: 0.5, micreact: 0.6,
+  blend: 'glow', feedzoom: 0, feedrot: 0, bgtint: 0, grain: 0,
+  lfo1: 0.3, lfo2: 0.15, fold: 0.25, glide: 0.2, texture: 0.3, drums: 0.6,
+  modeb: 'off', elemb: 'streaks', mixb: 0.35, scaleb: 0.7, hueb: 60,
+  palette: 'spectrum', duck: 0.35,
+  shuffle: 0, fills: 0.5, ghost: 0.25, kit: 0.5, arrange: 0.3, attack: 0.1, detune: 0.25, bass: 0.55,
+};
+const BLENDS = { glow: 'lighter', paint: 'source-over', xray: 'screen', diff: 'difference' };
+const PALETTES = {   // curated anchors [h, s, l] — null = legacy full-HSL engine
+  spectrum: null,
+  ember:   [[8, 90, 55], [25, 95, 58], [40, 95, 62], [350, 80, 45], [15, 35, 24]],
+  glacier: [[195, 80, 70], [210, 60, 55], [230, 50, 40], [180, 40, 85], [220, 25, 28]],
+  vapor:   [[300, 70, 65], [260, 70, 60], [190, 80, 65], [330, 80, 70], [45, 90, 70]],
+  botanic: [[95, 50, 48], [140, 45, 42], [70, 60, 55], [40, 70, 60], [160, 32, 32]],
+  rothko:  [[355, 65, 38], [15, 70, 45], [280, 30, 28], [35, 60, 50], [0, 0, 16]],
+  noir:    [[0, 0, 85], [0, 0, 60], [45, 15, 70], [200, 10, 50], [0, 0, 32]],
+  neon:    [[320, 100, 60], [180, 100, 55], [60, 100, 60], [270, 100, 65], [130, 100, 55]],
+};
+
+/* ---------- pointer field ----------
+   Screen-space "gravity lens": every drawn point is displaced toward
+   (or away from) the cursor with a gaussian falloff. Hold the button
+   to flip attract → repel. Influence eases in/out so entry/exit is soft. */
+const pointer = { x: 0, y: 0, active: false, repel: false, amt: 0 };
+const ripples = [];                 // expanding wavefronts from clicks (ripple mode)
+canvas.addEventListener('pointermove', e => {
+  pointer.x = e.clientX; pointer.y = e.clientY; pointer.active = true;
+});
+canvas.addEventListener('pointerdown', e => {
+  pointer.x = e.clientX; pointer.y = e.clientY;
+  pointer.active = true; pointer.repel = true;
+  if (P.pmode === 'ripple') {
+    ripples.push({ x: e.clientX, y: e.clientY, t0: tGlobal });
+    if (ripples.length > 6) ripples.shift();
+  }
+});
+window.addEventListener('pointerup', () => { pointer.repel = false; });
+canvas.addEventListener('pointerleave', () => { pointer.active = false; pointer.repel = false; });
+
+/* ---------- agents ---------- */
+let agents = [];
+function makeAgents() {
+  agents = [];
+  const r = mulberry32(seed ^ 0x9e3779b9);
+  for (let i = 0; i < 600; i++) {           // allocate max; draw first P.count
+    agents.push({
+      // orbit / harmonograph params
+      phase: r() * Math.PI * 2,
+      f1: 0.5 + r() * 3, f2: 0.5 + r() * 3, f3: 0.5 + r() * 3,
+      rad: 0.15 + r() * 0.85,
+      spin: (r() < 0.5 ? -1 : 1) * (0.3 + r() * 0.7),
+      damp: 0.05 + r() * 0.25,
+      cOff: r(),                              // color offset 0..1
+      // flow-field state (screen space)
+      x: r() * 2 - 1, y: r() * 2 - 1,
+      life: r(),
+      // strange-attractor sample point + swarm velocity
+      ax: r() * 2 - 1, ay: r() * 2 - 1,
+      vx: (r() - 0.5) * 0.2, vy: (r() - 0.5) * 0.2,
+      pux: 0, puy: 0,
+    });
+  }
+}
+function reseed(newSeed, soft) {
+  seed = newSeed !== undefined ? newSeed : ((Math.random() * 0xffffffff) >>> 0);
+  rand = mulberry32(seed);
+  seedPh = (seed % 6283) / 1000;         // attractor personality lives in the seed
+  roseD = 29 + (seed % 133);             // maurer rose angle step — its personality
+  buildNoise(rand);
+  makeAgents();
+  document.getElementById('seed-readout').textContent = 'seed ' + seed.toString(16).padStart(8, '0');
+  if (typeof seq !== 'undefined') { genSequence(); }
+  if (!soft) { ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H); }
+}
+
+/* ---------- engines: each returns points in unit space (-1..1) ---------- */
+function orbitPoint(a, t) {
+  // layered sinusoids — quantized frequency ratios keep it "geometric"
+  const k = P.complex;
+  const q1 = Math.round(a.f1 * k) || 1, q2 = Math.round(a.f2 * k) || 1;
+  const wob = P.chaos * 0.6 * noise2(a.phase * 3 + t * 0.15, a.cOff * 7);
+  const th = a.phase + t * a.spin * P.speed * 0.6;
+  const rr = a.rad * (0.55 + 0.45 * Math.sin(q2 * th + a.f3)) + wob;
+  return [Math.cos(q1 * th) * rr, Math.sin(q1 * th + Math.sin(t * 0.2 * P.speed)) * rr];
+}
+function harmonoPoint(a, t) {
+  const k = P.complex;
+  const tt = (t * P.speed * 0.5 + a.phase * 4) % 40;
+  const d = Math.exp(-a.damp * tt * 0.25);
+  const wob = 1 + P.chaos * 0.5 * noise2(tt * 0.3, a.cOff * 11);
+  const x = Math.sin(a.f1 * k * tt + a.phase) * d * a.rad * wob;
+  const y = Math.sin(a.f2 * k * tt) * Math.cos(a.f3 * tt * 0.5) * d * a.rad;
+  return [x, y];
+}
+function flowStep(a, t, dt) {
+  a.pux = a.x; a.puy = a.y;                          // streaks draw from here
+  const ns = 0.8 + P.complex * 0.35;                 // noise spatial scale
+  const ang = noise2(a.x * ns + 31.7, a.y * ns + t * 0.08 * P.speed) * Math.PI * (2 + P.chaos * 6);
+  const sp = 0.12 * P.speed * dt;
+  a.x += Math.cos(ang) * sp; a.y += Math.sin(ang) * sp;
+  a.life -= dt * 0.05;
+  if (a.life <= 0 || Math.abs(a.x) > 1.3 || Math.abs(a.y) > 1.3) {
+    a.x = rand() * 2 - 1; a.y = rand() * 2 - 1; a.life = 0.5 + rand();
+    a.pux = a.x; a.puy = a.y;                        // no streak across the respawn jump
+  }
+  return [a.x, a.y];
+}
+function attractorStep(a) {
+  // De Jong map: each agent is a wandering sample point on the attractor.
+  // Global params atA..atD morph slowly (see tick), so the attractor itself
+  // is a living shape; chaos adds sample scatter.
+  a.pux = a.ax / 2.1; a.puy = a.ay / 2.1;
+  let nx = Math.sin(atA * a.ay) - Math.cos(atB * a.ax);
+  let ny = Math.sin(atC * a.ax) - Math.cos(atD * a.ay);
+  if (P.chaos > 0) {
+    nx += (Math.random() - 0.5) * P.chaos * 0.06;
+    ny += (Math.random() - 0.5) * P.chaos * 0.06;
+  }
+  a.ax = nx; a.ay = ny;
+  return [nx / 2.1, ny / 2.1];
+}
+function swarmStep(a, t, dt, i0, n) {
+  // boids-lite: cohesion toward the flock centroid, a noise-field heading,
+  // and separation from one random neighbor — murmuration on a budget
+  a.pux = a.x; a.puy = a.y;
+  let fx = (swarmCX - a.x) * 0.4, fy = (swarmCY - a.y) * 0.4;
+  const ang = noise2(a.x * 1.3 + t * 0.1, a.y * 1.3) * Math.PI * 4;
+  fx += Math.cos(ang) * (0.5 + P.chaos * 1.5);
+  fy += Math.sin(ang) * (0.5 + P.chaos * 1.5);
+  const p = agents[i0 + ((Math.random() * n) | 0)];
+  const dx = a.x - p.x, dy = a.y - p.y, d2 = dx * dx + dy * dy;
+  if (d2 < 0.02) { fx += dx / (d2 + 0.001) * 0.02; fy += dy / (d2 + 0.001) * 0.02; }
+  a.vx = (a.vx + fx * dt) * 0.985;
+  a.vy = (a.vy + fy * dt) * 0.985;
+  const vmax = 0.1 + 0.5 * P.speed;
+  const sp = Math.hypot(a.vx, a.vy);
+  if (sp > vmax) { a.vx *= vmax / sp; a.vy *= vmax / sp; }
+  const agility = 1 + P.complex * 0.15;
+  a.x += a.vx * dt * agility; a.y += a.vy * dt * agility;
+  if (Math.abs(a.x) > 1.25) { a.vx *= -0.8; a.x = Math.sign(a.x) * 1.25; }
+  if (Math.abs(a.y) > 1.25) { a.vy *= -0.8; a.y = Math.sign(a.y) * 1.25; }
+  return [a.x, a.y];
+}
+function rosePoint(a, li, t) {
+  // Maurer rose: walk r = sin(n·θ) at a seed-fixed degree step — straight-line
+  // chords through the rose create woven string-art figures
+  const n = 1 + P.complex;
+  const idx = li + t * P.speed * 8 * (0.4 + a.spin * 0.3);
+  const th = idx * roseD * 0.0174533;
+  let r = Math.sin(n * th) * 0.95;
+  r += noise2(idx * 0.05, a.cOff * 9) * P.chaos * 0.25;
+  return [Math.cos(th) * r, Math.sin(th) * r];
+}
+function phylloPoint(a, li, ln, t) {
+  // sunflower spiral: golden-angle placement, breathing rings
+  const th = li * 2.39996 + t * 0.15 * P.speed;
+  let r = 0.95 * Math.sqrt((li + 0.5) / ln);
+  r *= 1 + 0.12 * Math.sin(t * (0.5 + P.speed) - li * 0.05 * P.complex);
+  r += noise2(li * 0.13, t * 0.2) * P.chaos * 0.15;
+  return [Math.cos(th) * r, Math.sin(th) * r];
+}
+function latticePoint(a, li, ln, t) {
+  // noise-warped grid: architecture that breathes
+  const side = Math.max(2, Math.ceil(Math.sqrt(ln)));
+  const gx = li % side, gy = (li / side) | 0;
+  let x = (gx / (side - 1)) * 2 - 1, y = (gy / (side - 1)) * 2 - 1;
+  const f = 0.6 + P.complex * 0.3;
+  const amp = 0.08 + P.chaos * 0.35;
+  x += noise2(gx * f + t * 0.25 * P.speed, gy * f) * amp;
+  y += noise2(gx * f + 77, gy * f + t * 0.22 * P.speed) * amp;
+  const br = 0.92 * (1 + 0.06 * Math.sin(t * 0.4 * P.speed));
+  return [x * br, y * br];
+}
+
+/* ---- 3D engines: real rotation + perspective, projected into the pipeline ----
+   project3d tumbles the shape on two seeded axes, applies perspective, and
+   returns [x, y, depth] — depth scales point size and opacity downstream,
+   so the structures read as volumes. Pure functions of t → streaks work. */
+function project3d(x, y, z, t) {
+  const w = t * (0.25 + P.speed * 0.35);
+  const cy = Math.cos(w * 0.7 + seedPh), sy = Math.sin(w * 0.7 + seedPh);
+  let X = x * cy + z * sy, Z = -x * sy + z * cy;
+  const cx = Math.cos(w * 0.43), sx = Math.sin(w * 0.43);
+  const Y = y * cx - Z * sx; Z = y * sx + Z * cx;
+  const pers = 2.7, sc = pers / (pers - Z);
+  return [X * sc * 0.6, Y * sc * 0.6, Math.max(0.15, Math.min(1.6, (sc - 0.65) / 0.9))];
+}
+function sphere3d(a, li, ln, t) {
+  // fibonacci sphere: even coverage, breathing radius, noise terrain from chaos
+  const gi = (li + 0.5) / ln;
+  const th = Math.acos(1 - 2 * gi);
+  const ph = li * 2.39996;
+  let R = 0.95 * (1 + noise2(li * 0.11, t * 0.3) * P.chaos * 0.4);
+  R *= 1 + 0.08 * Math.sin(t * 0.6 * P.speed + th * P.complex);
+  return project3d(R * Math.sin(th) * Math.cos(ph),
+                   R * Math.sin(th) * Math.sin(ph),
+                   R * Math.cos(th), t);
+}
+function torus3d(a, li, ln, t) {
+  // (p,q) torus knot from complexity; agents strung along it, flowing
+  const p = 1 + (P.complex % 4), q = 2 + ((P.complex * 2) % 5);
+  const u = (li / ln) * 6.2832 + t * 0.15 * P.speed;
+  const rr = 0.62 + 0.3 * Math.cos(q * u) + noise2(li * 0.07, t * 0.25) * P.chaos * 0.2;
+  return project3d(rr * Math.cos(p * u), rr * Math.sin(p * u),
+                   0.35 * Math.sin(q * u), t);
+}
+function cube3d(a, li, ln, t) {
+  // rotating side³ lattice; chaos melts the grid
+  const side = Math.max(2, Math.round(Math.cbrt(ln)));
+  const m = v => side > 1 ? (v / (side - 1)) * 2 - 1 : 0;
+  const gx = li % side, gy = ((li / side) | 0) % side, gz = ((li / (side * side)) | 0) % side;
+  let x = m(gx), y = m(gy), z = m(gz);
+  const amp = P.chaos * 0.25;
+  x += noise2(gx * 0.9 + t * 0.2, gy * 0.9 + gz) * amp;
+  y += noise2(gy * 0.9 + 31, gz * 0.9 + t * 0.18) * amp;
+  z += noise2(gz * 0.9 + 77, gx * 0.9 + t * 0.15) * amp;
+  const br = 0.72 * (1 + 0.05 * Math.sin(t * 0.4));
+  return project3d(x * br, y * br, z * br, t);
+}
+
+/* ================= SOUND ENGINE =================
+   Mappings (all read live from P + pointer + agents):
+   - hue circle      → drone root pitch (triangle-mapped, so no wrap jump)
+   - scale           → register: bigger geometry = deeper drone
+   - symmetry        → chord voicing (even=major 3rd, odd=minor, ≥7 adds 7/4)
+   - hue spread      → detune spread + stereo width (color spread = pitch spread)
+   - complexity      → harmonic count of the drone wave + FM ratio of bells
+   - drone wave      → custom PeriodicWave recipes (brass/glass/organ/fractal/saw);
+                       fractal amps+phases are seeded, so RESEED revoices it
+   - persistence     → reverb decay ("visual trails = acoustic tails")
+   - chaos           → noise bed + loose intonation + cutoff wobble + FM skew
+   - speed           → blip rate + breathing LFO rate on the drone
+   - stroke size     → blip loudness and length (bigger dots = bigger notes)
+   - agent count     → swarm chance: dense scenes fire blip clusters
+   - agent positions → blip pitch (y → just-pentatonic degree) + stereo pan (x)
+   - mode            → blip voice: orbit=FM bells, flow=noise chiffs, harmono=plucks
+   - fm depth        → bell FM index / chiff resonance / pluck droop & doubling
+   - pointer y       → filter cutoff sweep; hold (repel) → drone overdrive
+   Movement systems (long-term variation, all scaled by chaos/speed):
+   - harmonic walk   → the root wanders a just-intonation lattice (×3/2, ×4/3, ×5/4…),
+                       folded into a fixed range; chaos shortens the stride time
+   - scale mutation  → each walk step may swap the blip scale (penta/dorian/mixo/gamelan)
+   - living drone    → per-voice gain + detune wobble via noise2, stereo field slowly rotates
+   - ping-pong echo  → blips feed a polyrhythmic L/R delay (time←speed, feedback←chaos)
+   - event generator → rare gestures: comet glides, sub thumps, sparkle rain
+   ================================================= */
+/* ---- soundscapes: discrete sonic genres, not variations ----
+   Each reconfigures the whole engine: register, scale bank, blip voice,
+   timing model, drive, echo. RANDOMIZE rolls one, so soundscapes can jump
+   from ambient cathedral to industrial pulse to insect swarm. */
+const SCALE_BANKS = {
+  consonant: [
+    [1, 9/8, 5/4, 3/2, 5/3],       // major pentatonic
+    [1, 9/8, 6/5, 3/2, 27/16],     // dorian-ish
+    [1, 9/8, 5/4, 3/2, 16/9],      // mixolydian-ish
+    [1, 16/15, 5/4, 3/2, 8/5],     // gamelan-ish
+  ],
+  dissonant: [
+    [1, 16/15, 45/32, 3/2, 8/5],   // tritone-forward
+    [1, 15/14, 9/7, 10/7, 12/7],   // septimal snarl
+    [1, 13/12, 11/8, 16/11, 7/4],  // neutral/undecimal — properly alien
+  ],
+  harmonics: [
+    [1, 9/8, 5/4, 11/8, 3/2],      // partials 8–12
+    [1, 17/16, 19/16, 11/8, 13/8], // high-prime shimmer
+  ],
+};
+const SOUNDSCAPES = {
+  cathedral: { drone: 0.13,  noise: 0.5, choirMul: 1,   drive: 1,   wetMul: 1,    reg: 0,  cutoff: 1400,
+               voice: 'mode',  rateMul: 1,    timing: 'free',  fbMul: 1,    echoRatio: 1.5,
+               bank: 'consonant', eventMul: 1,   ev: [1, 1, 1],     waves: ['glass','organ','vox','hollow'],
+               dfm: [0.501, 0.15], sweep: [0.05, 0.8],  chordBias: 0.7,
+               tex: [0.8, 'sine'],  sub: 0.25,
+               synth: { wf: ['triangle','sine'],  gate: 0.35, tempo: 1.6,  oct: 2, swing: 0,   patch: [['lfo1','cutoff',0.5],['cov','verb',0.6],['motion','amp',0.35]] },
+               styles: ['ambient','arp','walk'],
+               drumStyle: 'sparse', drumMix: 0.4,
+               fx: { ring: 0, crush: 0, phaser: 0.25, trem: 0, snh: 0 } },
+  swarm:     { drone: 0.015, noise: 1.6, choirMul: 0,   drive: 0.7, wetMul: 0.3,  reg: 2,  cutoff: 6000,
+               voice: 'click', rateMul: 5,    timing: 'burst', fbMul: 0.6,  echoRatio: 1.5,
+               bank: 'harmonics', eventMul: 0.4, ev: [1, 0, 3],     waves: ['saw'],
+               dfm: [4.02, 0.4],   sweep: [0.4, 1.2],   chordBias: 0.2,
+               tex: [2.2, 'noise'], sub: 0,
+               synth: { wf: ['square','sawtooth'], gate: 0.8,  tempo: 0.45, oct: 3, swing: 0.1, patch: [['noise','pitch',0.5],['motion','rate',0.8],['lfo2','pan',0.9],['snh','cutoff',0.7]] },
+               styles: ['euclid','riff'],
+               drumStyle: 'ticky',  drumMix: 0.8,
+               fx: { ring: 0.3, crush: 0.15, phaser: 0, trem: 0.5, snh: 0.4 } },
+  machine:   { drone: 0.17,  noise: 1.3, choirMul: 0,   drive: 3.4, wetMul: 0.35, reg: -1, cutoff: 650,
+               voice: 'click', rateMul: 2,    timing: 'pulse', fbMul: 0.9,  echoRatio: 2,
+               bank: 'dissonant', eventMul: 2,   ev: [0.3, 3, 0.7], waves: ['fractal','saw','metal'],
+               dfm: [1.003, 0.6],  sweep: [0.12, 0.6],  chordBias: 0.35,
+               tex: [0.6, 'noise'], sub: 0.5,
+               synth: { wf: ['square','square'],   gate: 0.7,  tempo: 0.55, oct: 1, swing: 0,   patch: [['snh','cutoff',0.9],['lfo1','fold',0.8],['motion','echo',0.5],['cov','reso',0.6]] },
+               styles: ['euclid','riff','arp'],
+               drumStyle: 'four',   drumMix: 1.0,
+               fx: { ring: 0.15, crush: 0.45, phaser: 0, trem: 0.6, snh: 0.55 } },
+  abyss:     { drone: 0.2,   noise: 0.8, choirMul: 0.5, drive: 1.7, wetMul: 1.35, reg: -2, cutoff: 480,
+               voice: 'growl', rateMul: 0.35, timing: 'free',  fbMul: 1.2,  echoRatio: 1.5,
+               bank: 'dissonant', eventMul: 1.6, ev: [1, 3, 0.3],   waves: ['fractal','metal','glass'],
+               dfm: [0.251, 0.9],  sweep: [0.03, 1.4],  chordBias: 0.6,
+               tex: [1.2, 'sine'],  sub: 0.7,
+               synth: { wf: ['sine','triangle'],   gate: 0.25, tempo: 2.4,  oct: 1, swing: 0.2, patch: [['lfo1','pitch',0.25],['noise','fold',0.7],['mic','amp',0.5],['cov','cutoff',-0.6]] },
+               styles: ['ambient','walk'],
+               drumStyle: 'doom',   drumMix: 0.9,
+               fx: { ring: 0.35, crush: 0.1, phaser: 0.5, trem: 0, snh: 0 } },
+  sirens:    { drone: 0.05,  noise: 1,   choirMul: 0.7, drive: 2.2, wetMul: 0.8,  reg: 1,  cutoff: 2600,
+               voice: 'siren', rateMul: 1.4,  timing: 'free',  fbMul: 1.35, echoRatio: 1.34,
+               bank: 'dissonant', eventMul: 3,   ev: [4, 0.5, 1],   waves: ['brass','saw'],
+               dfm: [2.01, 0.5],   sweep: [0.2, 1.6],   chordBias: 0.3,
+               tex: [1.5, 'sine'],  sub: 0.15,
+               synth: { wf: ['sawtooth','triangle'],gate: 0.45, tempo: 1.1, oct: 2, swing: 0.3, patch: [['lfo2','pitch',0.9],['lfo1','pan',0.8],['motion','reso',0.7]] },
+               styles: ['walk','arp'],
+               drumStyle: 'broken', drumMix: 0.7,
+               fx: { ring: 0.5, crush: 0, phaser: 0.6, trem: 0.2, snh: 0.2 } },
+  glitch:    { drone: 0.04,  noise: 1.1, choirMul: 0,   drive: 2.6, wetMul: 0.2,  reg: 0,  cutoff: 3000,
+               voice: 'click', rateMul: 3,    timing: 'burst', fbMul: 1.1,  echoRatio: 1.13,
+               bank: 'harmonics', eventMul: 1.2, ev: [1, 1.5, 2],   waves: ['fractal','organ','saw'],
+               dfm: [3.507, 0.7],  sweep: [0.6, 1.0],   chordBias: 0.1,
+               tex: [2.6, 'noise'], sub: 0.2,
+               synth: { wf: ['square','sawtooth'], gate: 0.6,  tempo: 0.4,  oct: 3, swing: 0.5, patch: [['noise','rate',0.9],['snh','pitch',0.8],['motion','fold',0.9],['noise','echo',0.7]] },
+               styles: ['euclid','riff'],
+               drumStyle: 'idm',    drumMix: 1.0,
+               fx: { ring: 0.4, crush: 0.7, phaser: 0, trem: 0.4, snh: 0.7 } },
+  dub:       { drone: 0.1,   noise: 0.6, choirMul: 0.3, drive: 1.4, wetMul: 1.1,  reg: -1, cutoff: 900,
+               fbMul: 1.5,  echoRatio: 1.5,  bank: 'consonant', eventMul: 0.8, ev: [1, 2, 0.5],
+               waves: ['organ','hollow'], dfm: [0.501, 0.5], sweep: [0.06, 1.0], chordBias: 0.6,
+               styles: ['riff','ambient'], drumStyle: 'dubwise', drumMix: 0.9,
+               tex: [0.7, 'sine'], sub: 0.8,
+               synth: { wf: ['triangle','sine'], gate: 0.4, tempo: 1.3, oct: 1, swing: 0.25,
+                        patch: [['lfo1','echo',0.8],['cov','verb',0.5],['snh','cutoff',0.4]] },
+               fx: { ring: 0, crush: 0.1, phaser: 0.3, trem: 0, snh: 0.2 } },
+  acid:      { drone: 0.06,  noise: 0.7, choirMul: 0,   drive: 2.6, wetMul: 0.3,  reg: 0,  cutoff: 1200,
+               fbMul: 0.8,  echoRatio: 1.5,  bank: 'dissonant', eventMul: 1.2, ev: [1, 1, 1],
+               waves: ['saw','fractal'], dfm: [1.003, 0.5], sweep: [0.3, 1.2], chordBias: 0.4,
+               styles: ['arp','riff','euclid'], drumStyle: 'four', drumMix: 1.0,
+               tex: [0.5, 'noise'], sub: 0.4,
+               synth: { wf: ['sawtooth','square'], gate: 0.85, tempo: 0.6, oct: 2, swing: 0.15,
+                        patch: [['lfo1','reso',0.9],['lfo2','cutoff',0.8],['motion','fold',0.5]] },
+               fx: { ring: 0, crush: 0.2, phaser: 0, trem: 0, snh: 0.5 } },
+  gamelan:   { drone: 0.09,  noise: 0.3, choirMul: 0.2, drive: 0.9, wetMul: 1.2,  reg: 0,  cutoff: 2400,
+               fbMul: 0.9,  echoRatio: 2,    bank: 'harmonics', eventMul: 0.7, ev: [0.5, 2, 1.5],
+               waves: ['metal','glass'], dfm: [2.76, 0.6], sweep: [0.05, 0.9], chordBias: 0.5,
+               styles: ['euclid','riff'], drumStyle: 'gamelanD', drumMix: 0.95,
+               tex: [1.4, 'sine'], sub: 0.5,
+               synth: { wf: ['sine','triangle'], gate: 0.6, tempo: 1.0, oct: 2, swing: 0.1,
+                        patch: [['lfo2','pitch',0.15],['cov','amp',0.4],['lfo1','pan',0.7]] },
+               fx: { ring: 0.25, crush: 0, phaser: 0.2, trem: 0.3, snh: 0 } },
+  tundra:    { drone: 0.18,  noise: 1.4, choirMul: 0.6, drive: 1.1, wetMul: 1.5,  reg: -1, cutoff: 600,
+               fbMul: 1.1,  echoRatio: 1.34, bank: 'consonant', eventMul: 1.4, ev: [2, 1, 0.4],
+               waves: ['hollow','glass','vox'], dfm: [0.251, 0.4], sweep: [0.02, 1.2], chordBias: 0.75,
+               styles: ['ambient'], drumStyle: 'sparse', drumMix: 0.3,
+               tex: [1.8, 'noise'], sub: 0.5,
+               synth: { wf: ['sine','triangle'], gate: 0.2, tempo: 2.6, oct: 1, swing: 0,
+                        patch: [['noise','pan',0.6],['mic','cutoff',0.5],['lfo1','amp',0.3]] },
+               fx: { ring: 0, crush: 0, phaser: 0.4, trem: 0.15, snh: 0 } },
+};
+function SS() { return SOUNDSCAPES[P.scape] || SOUNDSCAPES.cathedral; }
+
+const audio = {
+  ctx: null, on: false, frame: 0, nextBlip: 0, beat: 0,
+  lastFade: -1, fadeTimer: 0,
+  harm: 1, nextWalk: 0, nextEvent: 0, rotPhase: 0, scaleNow: null,
+  patch: null, rateMod: 1, verbMod: 1, timeMod: 1, dna: {}, progPos: -1,
+};
+
+function makeImpulse(ctx, seconds) {
+  const rate = ctx.sampleRate, len = Math.max(rate * 0.1, (seconds * rate) | 0);
+  const buf = ctx.createBuffer(2, len, rate);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = buf.getChannelData(ch);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 2.2);
+  }
+  return buf;
+}
+
+function rootTri() { // hue circle → 0..1 triangle → root glides smoothly, never jumps
+  const frac = (((P.hue + tGlobal * P.drift) / 360) % 1 + 1) % 1;
+  return 1 - Math.abs(2 * frac - 1);
+}
+function rootHz() { // scale sets register; harm wanders the lattice; scape shifts octaves
+  return 110 * Math.pow(2, rootTri()) * Math.pow(2, 0.8 - P.scale)
+       * (audio.harm || 1) * Math.pow(2, SS().reg + (audio.dna.reg || 0));
+}
+
+/* Custom waveform recipes — harmonic amplitude laws, built as PeriodicWaves.
+   Complexity caps how many harmonics are audible; 'fractal' draws seeded
+   random amps/phases on power-of-two partials, so RESEED changes its voice. */
+function buildWave(kind) {
+  const N = 32;
+  const nMax = Math.min(N, 3 + P.complex * 3.6);
+  const real = new Float32Array(N + 1), imag = new Float32Array(N + 1);
+  const r = mulberry32(seed ^ 0xabcdef11);
+  for (let n = 1; n <= N; n++) {
+    if (n > nMax) break;
+    let amp = 0, ph = 0;
+    if (kind === 'brass') {          // saw-ish + formant bump around partials 3–4
+      amp = (1 / n) * (1 + 0.9 * Math.exp(-Math.pow(n - 3.5, 2) / 4));
+    } else if (kind === 'glass') {   // odd harmonics falling fast: hollow, pure
+      amp = n % 2 ? 1 / (n * n) : 0;
+    } else if (kind === 'organ') {   // drawbar-style comb
+      amp = [1, 0.65, 0, 0.5, 0, 0.4, 0, 0.3][n - 1] || (n % 4 === 0 ? 0.15 : 0);
+    } else if (kind === 'fractal') { // power-of-two partials + seeded stray tones
+      const pow2 = (n & (n - 1)) === 0;
+      amp = pow2 ? 1 / Math.sqrt(n) : (r() < 0.25 + P.chaos * 0.3 ? 0.18 * r() : 0);
+      ph = r() * Math.PI * 2;
+    } else if (kind === 'metal') {   // prime partials, near-equal weight: clangorous
+      const prime = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31].includes(n) || n === 1;
+      amp = prime ? 0.6 / Math.pow(n, 0.35) : 0;
+      ph = r() * Math.PI * 2;
+    } else if (kind === 'hollow') {  // fundamental + a whisper of 2nd: flute-like
+      amp = n === 1 ? 1 : n === 2 ? 0.28 : n === 3 ? 0.08 : 0;
+    } else if (kind === 'vox') {     // formant-shaped harmonic envelope: ahh
+      amp = (1 / n) * (1 + 2.2 * Math.exp(-Math.pow(n - 5, 2) / 6)
+                         + 1.3 * Math.exp(-Math.pow(n - 9, 2) / 10));
+    } else {                         // saw
+      amp = 1 / n;
+    }
+    real[n] = amp * Math.cos(ph);
+    imag[n] = amp * Math.sin(ph);
+  }
+  return audio.ctx.createPeriodicWave(real, imag);
+}
+function updateDroneWave() {
+  const w = buildWave(P.wave);
+  audio.oscs.forEach(o => o.setPeriodicWave(w));
+}
+
+function makeCrushCurve(amount) { // amplitude staircase: 16 bits down to 3
+  const n = 1024, c = new Float32Array(n);
+  const L = Math.pow(2, 16 - amount * 13);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    c[i] = Math.round(x * L) / L;
+  }
+  return c;
+}
+
+function initAudio() {
+  const ctx = new (window.AudioContext || window.webkitAudioContext)();
+  const master = ctx.createGain(); master.gain.value = P.volume * 0.8;
+  const comp = ctx.createDynamicsCompressor();
+  master.connect(comp); comp.connect(ctx.destination);
+
+  // duck bus: sustained sources route through here; kicks dip it (sidechain)
+  const duck = ctx.createGain(); duck.gain.value = 1;
+
+  // bus → FX pedalboard → dry + convolver reverb in parallel
+  const bus = ctx.createGain();
+  duck.connect(bus);
+  const dry = ctx.createGain(); dry.gain.value = 0.8;
+  const convolver = ctx.createConvolver();
+  convolver.buffer = makeImpulse(ctx, 0.4 + P.fade * 4.5);
+  const wet = ctx.createGain(); wet.gain.value = 0.15 + P.fade * 0.55;
+  dry.connect(master);
+  convolver.connect(wet); wet.connect(master);
+
+  // pedal 1 — ring modulator: carrier drives a gain node at audio rate
+  const ringDry = ctx.createGain(); ringDry.gain.value = 1;
+  const ringWet = ctx.createGain(); ringWet.gain.value = 0;
+  const ringMod = ctx.createGain(); ringMod.gain.value = 0;
+  const ringCar = ctx.createOscillator(); ringCar.type = 'sine'; ringCar.frequency.value = 300;
+  ringCar.connect(ringMod.gain); ringCar.start();
+  bus.connect(ringDry); bus.connect(ringMod); ringMod.connect(ringWet);
+  const postRing = ctx.createGain();
+  ringDry.connect(postRing); ringWet.connect(postRing);
+
+  // pedal 2 — bitcrusher: staircase waveshaper (identity at zero)
+  const crusher = ctx.createWaveShaper();
+  crusher.curve = makeCrushCurve(P.crush);
+  postRing.connect(crusher);
+
+  // pedal 3 — phaser: 4 swept allpass stages mixed against the direct signal
+  const phLfo = ctx.createOscillator(); phLfo.frequency.value = 0.3; phLfo.start();
+  const phDepth = ctx.createGain(); phDepth.gain.value = 0;
+  phLfo.connect(phDepth);
+  let phNode = crusher;
+  const apFreqs = [200, 420, 880, 1700];
+  for (let k = 0; k < 4; k++) {
+    const ap = ctx.createBiquadFilter(); ap.type = 'allpass';
+    ap.frequency.value = apFreqs[k]; ap.Q.value = 0.6;
+    phDepth.connect(ap.frequency);
+    phNode.connect(ap); phNode = ap;
+  }
+  const phWet = ctx.createGain(); phWet.gain.value = 0;
+  const phDry = ctx.createGain(); phDry.gain.value = 1;
+  phNode.connect(phWet); crusher.connect(phDry);
+  const fxOut = ctx.createGain();
+  phWet.connect(fxOut); phDry.connect(fxOut);
+
+  // pedal 4 — tremolo: LFO on the output level, rate follows speed
+  const trem = ctx.createGain(); trem.gain.value = 1;
+  const tremLfo = ctx.createOscillator(); tremLfo.frequency.value = 4;
+  const tremDepth = ctx.createGain(); tremDepth.gain.value = 0;
+  tremLfo.connect(tremDepth); tremDepth.connect(trem.gain); tremLfo.start();
+  fxOut.connect(trem);
+  trem.connect(dry); trem.connect(convolver);
+
+  // drone: 4 oscs → droneGain → driveGain → tanh shaper → post → lowpass → bus
+  const droneGain = ctx.createGain(); droneGain.gain.value = 0.13;
+  const driveGain = ctx.createGain(); driveGain.gain.value = 0.7;
+  const shaper = ctx.createWaveShaper();
+  const curve = new Float32Array(257);
+  for (let i = 0; i < 257; i++) { const x = i / 128 - 1; curve[i] = Math.tanh(x * 2.5); }
+  shaper.curve = curve;
+  const post = ctx.createGain(); post.gain.value = 0.55;
+  const filter = ctx.createBiquadFilter();
+  filter.type = 'lowpass'; filter.frequency.value = 1400; filter.Q.value = 0.9;
+  droneGain.connect(driveGain); driveGain.connect(shaper);
+  // resonant sweep filter: dedicated slow glide across the drone (scape sets rate/range)
+  const sweep = ctx.createBiquadFilter();
+  sweep.type = 'lowpass'; sweep.frequency.value = 2500; sweep.Q.value = 2.8;
+  shaper.connect(post); post.connect(sweep); sweep.connect(filter); filter.connect(duck);
+
+  const oscs = [], oscPans = [], oscGains = [], droneMods = [];
+  const baseGains = [0.45, 0.5, 0.35, 0.25];
+  for (let i = 0; i < 4; i++) {
+    const o = ctx.createOscillator();          // wave set by updateDroneWave()
+    o.detune.value = (i - 1.5) * 5;
+    const g = ctx.createGain(); g.gain.value = baseGains[i];
+    const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    o.connect(g);
+    if (pan) { g.connect(pan); pan.connect(droneGain); } else { g.connect(droneGain); }
+    o.start();
+    // per-voice FM modulator — ratio/depth come from the soundscape
+    const dm = ctx.createOscillator(); dm.type = 'sine'; dm.frequency.value = 55;
+    const dmg = ctx.createGain(); dmg.gain.value = 0;
+    dm.connect(dmg); dmg.connect(o.frequency); dm.start();
+    droneMods.push({ osc: dm, g: dmg });
+    oscs.push(o); oscPans.push(pan); oscGains.push(g);
+  }
+
+  // breathing LFO on the drone level; rate follows P.speed
+  const lfo = ctx.createOscillator(); lfo.type = 'sine'; lfo.frequency.value = 0.15;
+  const lfoGain = ctx.createGain(); lfoGain.gain.value = 0.045;
+  lfo.connect(lfoGain); lfoGain.connect(droneGain.gain); lfo.start();
+
+  // ping-pong echo: blips send here; two delays in a cross at a 2:3 time ratio
+  const echoIn = ctx.createGain(); echoIn.gain.value = 0.35;
+  const dl = ctx.createDelay(2), dr = ctx.createDelay(2);
+  dl.delayTime.value = 0.4; dr.delayTime.value = 0.6;
+  const fb = ctx.createGain(); fb.gain.value = 0.3;
+  const damp = ctx.createBiquadFilter(); damp.type = 'lowpass'; damp.frequency.value = 3500;
+  echoIn.connect(dl); dl.connect(dr); dr.connect(damp); damp.connect(fb); fb.connect(dl);
+  if (ctx.createStereoPanner) {
+    const pl = ctx.createStereoPanner(); pl.pan.value = -0.75;
+    const pr = ctx.createStereoPanner(); pr.pan.value = 0.75;
+    dl.connect(pl); pl.connect(bus);
+    dr.connect(pr); pr.connect(bus);
+  } else { dl.connect(bus); dr.connect(bus); }
+
+  // noise bed (chaos → level)
+  const noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
+  const nd = noiseBuf.getChannelData(0);
+  for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  const nsrc = ctx.createBufferSource(); nsrc.buffer = noiseBuf; nsrc.loop = true;
+  const nfil = ctx.createBiquadFilter(); nfil.type = 'bandpass';
+  nfil.frequency.value = 620; nfil.Q.value = 0.6;
+  const noiseGain = ctx.createGain(); noiseGain.gain.value = 0;
+  nsrc.connect(nfil); nfil.connect(noiseGain); noiseGain.connect(duck); nsrc.start();
+
+  // ---- modular voices: VCO → wavefolder → SVF → VCA → pan ----
+  // The folder is a fixed deep sine curve; "fold amount" is the pre-gain
+  // driving into it — an AudioParam, so the mod matrix can patch into it.
+  const synthBus = ctx.createGain(); synthBus.gain.value = 0.85; synthBus.connect(duck);
+  const voices = [];
+  for (let v = 0; v < 2; v++) {
+    const osc = ctx.createOscillator(); osc.type = 'sawtooth'; osc.frequency.value = 220; osc.start();
+    const foldPre = ctx.createGain(); foldPre.gain.value = 0.6;
+    const folder = ctx.createWaveShaper(); folder.curve = FOLD_CURVE;
+    const vFilter = ctx.createBiquadFilter();
+    vFilter.type = 'lowpass'; vFilter.frequency.value = 2000; vFilter.Q.value = 1.2;
+    const vca = ctx.createGain(); vca.gain.value = 0;
+    const vpan = ctx.createStereoPanner ? ctx.createStereoPanner() : null;
+    const echoSend = ctx.createGain(); echoSend.gain.value = 0.3;
+    osc.connect(foldPre); foldPre.connect(folder); folder.connect(vFilter); vFilter.connect(vca);
+    if (vpan) { vca.connect(vpan); vpan.connect(synthBus); } else { vca.connect(synthBus); }
+    vca.connect(echoSend); echoSend.connect(echoIn);
+    voices.push({ osc, foldPre, filter: vFilter, vca, pan: vpan, echoSend });
+  }
+  // perc voice: noise → bandpass → VCA, gated by sequencer accents
+  const psrc = ctx.createBufferSource(); psrc.buffer = noiseBuf; psrc.loop = true;
+  const pfil = ctx.createBiquadFilter(); pfil.type = 'bandpass'; pfil.frequency.value = 1500; pfil.Q.value = 2.5;
+  const pvca = ctx.createGain(); pvca.gain.value = 0;
+  psrc.connect(pfil); pfil.connect(pvca); pvca.connect(synthBus); psrc.start();
+  const perc = { filter: pfil, vca: pvca };
+
+  // grain cloud output + clean sub oscillator (sub bypasses the pedalboard)
+  const grainGain = ctx.createGain(); grainGain.gain.value = 0.55; grainGain.connect(duck);
+  const subOsc = ctx.createOscillator(); subOsc.type = 'sine'; subOsc.frequency.value = 55; subOsc.start();
+  const subGain = ctx.createGain(); subGain.gain.value = 0;
+  subOsc.connect(subGain); subGain.connect(master);
+
+  // drum machine bus: through the pedalboard, with a small dub echo send
+  const drumBus = ctx.createGain(); drumBus.gain.value = 0.55; drumBus.connect(bus);
+  const drumEcho = ctx.createGain(); drumEcho.gain.value = 0.1;
+  drumBus.connect(drumEcho); drumEcho.connect(echoIn);
+
+  // bass voice: monophonic low line, through the duck so it pumps with the kick
+  const bassOsc = ctx.createOscillator(); bassOsc.type = 'sine'; bassOsc.frequency.value = 55; bassOsc.start();
+  const bassFil = ctx.createBiquadFilter(); bassFil.type = 'lowpass';
+  bassFil.frequency.value = 480; bassFil.Q.value = 1.2;
+  const bassVca = ctx.createGain(); bassVca.gain.value = 0;
+  bassOsc.connect(bassFil); bassFil.connect(bassVca); bassVca.connect(duck);
+
+  // formant choir: saw + vibrato → three parallel bandpass "vocal tract"
+  // resonators per voice. Morphing the filter centers between vowel presets
+  // is what makes it sing rather than buzz.
+  const choirGain = ctx.createGain(); choirGain.gain.value = 0;
+  choirGain.connect(duck);
+  const choir = [];
+  for (let v = 0; v < 2; v++) {
+    const o = ctx.createOscillator(); o.type = 'sawtooth'; o.frequency.value = 220;
+    const vib = ctx.createOscillator(); vib.frequency.value = 4.6 + v * 0.9;
+    const vg = ctx.createGain(); vg.gain.value = 7;                 // vibrato depth, cents
+    vib.connect(vg); vg.connect(o.detune); vib.start();
+    const vGain = ctx.createGain(); vGain.gain.value = 0.5;
+    const filters = [];
+    const fGains = [1, 0.55, 0.3];
+    for (let k = 0; k < 3; k++) {
+      const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+      bp.frequency.value = VOWELS[0][k]; bp.Q.value = 9;
+      const fg = ctx.createGain(); fg.gain.value = fGains[k];
+      o.connect(bp); bp.connect(fg); fg.connect(vGain);
+      filters.push(bp);
+    }
+    vGain.connect(choirGain);
+    o.start();
+    choir.push({ osc: o, filters });
+  }
+
+  Object.assign(audio, {
+    ctx, master, comp, bus, duck, convolver, wet, filter, driveGain, droneGain,
+    oscs, oscPans, oscGains, baseGains, lfo, droneMods, sweep,
+    echoIn, echoL: dl, echoR: dr, echoFb: fb,
+    choir, choirGain,
+    voices, perc, synthBus, grainGain, subOsc, subGain, drumBus, bassOsc, bassFil, bassVca, nextGrain: 0,
+    ringCar, ringWet, ringDry, crusher, phWet, phDepth, phLfo, trem, tremDepth, tremLfo,
+    crushKey: -1, shNext: 0, shVal: 0,
+    noiseBuf, noiseGain, lastFade: P.fade, nextBlip: 0, waveKey: '',
+    harm: 1, nextWalk: 0, nextEvent: ctx.currentTime + 8, scaleNow: null,
+  });
+  updateDroneWave();
+  audio.waveKey = P.wave + '|' + P.complex + '|' + seed;
+  const swf = SS().synth.wf;
+  voices.forEach((v, i) => { v.osc.type = swf[i % swf.length]; });
+}
+
+function envGain(g, t, peak, decay) {
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(peak, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + decay);
+}
+
+const JUST_PENTA = [1, 9/8, 5/4, 3/2, 5/3];
+const WALK_MOVES = [3/2, 2/3, 4/3, 3/4, 5/4, 4/5, 9/8, 8/9];
+const VOWELS = [        // [F1, F2, F3] — ah, eh, ee, oh, oo
+  [700, 1220, 2600],
+  [400, 1900, 2500],
+  [300, 2200, 3000],
+  [450,  800, 2830],
+  [325,  700, 2700],
+];
+
+/* ---- rare stochastic gestures ---- */
+function eventComet(t) {           // long glide tone sweeping across the stereo field
+  const ctx = audio.ctx;
+  const dur = 3 + Math.random() * 3;
+  const f0 = rootHz() * (Math.random() < 0.5 ? 4 : 6);
+  const f1 = f0 * Math.pow(2, (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 0.8));
+  const o = ctx.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(f0, t);
+  o.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  const vib = ctx.createOscillator(); vib.frequency.value = 4 + Math.random() * 4;
+  const vg = ctx.createGain(); vg.gain.value = f0 * 0.012;
+  vib.connect(vg); vg.connect(o.frequency);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.09, t + dur * 0.4);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  let out = g;
+  if (ctx.createStereoPanner) {
+    const pan = ctx.createStereoPanner();
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    pan.pan.setValueAtTime(-dir, t);
+    pan.pan.linearRampToValueAtTime(dir, t + dur);
+    g.connect(pan); out = pan;
+  }
+  o.connect(g); out.connect(audio.bus); g.connect(audio.echoIn);
+  o.start(t); o.stop(t + dur + 0.1);
+  vib.start(t); vib.stop(t + dur + 0.1);
+}
+function eventSub(t) {             // deep thump two octaves under the root
+  const ctx = audio.ctx;
+  const o = ctx.createOscillator(); o.type = 'sine';
+  const f = Math.max(28, rootHz() * 0.25);
+  o.frequency.setValueAtTime(f * 1.3, t);
+  o.frequency.exponentialRampToValueAtTime(f, t + 0.25);
+  const g = ctx.createGain();
+  envGain(g, t, 0.28, 2.2);
+  o.connect(g); g.connect(audio.bus);
+  o.start(t); o.stop(t + 2.4);
+}
+function eventRain(t) {           // perc roll — a rattle of mixed hits
+  const n = 8 + ((Math.random() * 10) | 0);
+  for (let j = 0; j < n; j++) {
+    percHit(t + j * (0.04 + Math.random() * 0.035), Math.random() < 0.5 ? 'tick' : 'noise');
+  }
+}
+const EVENTS = [eventComet, eventSub, eventRain];
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const FOLD_CURVE = (() => {   // deep sine wavefolder — pre-gain sets fold count
+  const n = 2048, c = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; c[i] = Math.sin(x * Math.PI * 1.25); }
+  return c;
+})();
+
+/* ---- pattern engine: musical archetypes, not uniform randomness ----
+   Five generators produce structurally different phrases:
+   euclid  — Bjorklund-distributed pulses (rhythm math of techno + world music)
+   arp     — ordered chord-tone runs: up, down, or up-down
+   walk    — drunk melody: contour built from small ± steps
+   riff    — a short motif tiled across the bar, transposed every repeat
+   ambient — a few long tied tones drifting on the glide
+   Each melodic voice gets its OWN track with its OWN length, so unequal
+   lengths phase against each other (polymeter); a third track is a dedicated
+   euclidean percussion line. Steps carry probability and ratchets. */
+const seq = { tracks: null, gpos: 0, next: 0, gen: 0 };
+
+function euclidPat(k, n, r) {
+  const pat = []; let acc = 0;
+  for (let i = 0; i < n; i++) { acc += k; if (acc >= n) { acc -= n; pat.push(1); } else pat.push(0); }
+  const rot = (r() * n) | 0;
+  return pat.map((_, i) => pat[(i + rot) % n]);
+}
+function genTrack(style, r) {
+  const gd = (audio.dna.gate || SS().synth.gate) * (0.4 + P.density * 1.2);
+  const bias = SS().chordBias, chord = [0, 2, 3];
+  const pick = arr => arr[(r() * arr.length) | 0];
+  const qdeg = d => { d = Math.max(0, Math.min(9, d)); return r() < bias ? ((d / 5) | 0) * 5 + pick(chord) : d; };
+  let len = 16; const steps = [];
+  if (style === 'euclid') {
+    len = pick([16, 12, 10]);
+    const k = Math.max(1, Math.min(len - 1, Math.round((2 + r() * 6) * (0.5 + gd))));
+    const g = euclidPat(k, len, r);
+    const motif = [qdeg((r() * 10) | 0), qdeg((r() * 10) | 0), qdeg((r() * 10) | 0)];
+    let mi = 0;
+    for (let i = 0; i < len; i++) steps.push({
+      gate: !!g[i], deg: motif[mi++ % motif.length], tie: false, prob: 0.95,
+      ratchet: g[i] && r() < P.chaos * 0.35 ? 2 + ((r() * 2) | 0) : 1,
+    });
+  } else if (style === 'arp') {
+    len = pick([8, 16]);
+    const dir = pick(['up', 'down', 'updown']);
+    const tones = [];
+    for (let o = 0; o < Math.max(1, audio.dna.oct || SS().synth.oct); o++) chord.forEach(c => tones.push(o * 5 + c));
+    if (dir === 'down') tones.reverse();
+    if (dir === 'updown' && tones.length > 2) tones.push(...tones.slice(1, -1).reverse());
+    for (let i = 0; i < len; i++) steps.push({
+      gate: r() < 0.55 + gd * 0.4, deg: tones[i % tones.length],
+      tie: false, prob: 0.9, ratchet: 1,
+    });
+  } else if (style === 'walk') {
+    let d = 4;
+    for (let i = 0; i < 16; i++) {
+      d = Math.max(0, Math.min(9, d + pick([-2, -1, -1, 1, 1, 2])));
+      steps.push({ gate: r() < 0.35 + gd * 0.5, deg: qdeg(d), tie: r() < 0.3, prob: 0.9, ratchet: 1 });
+    }
+  } else if (style === 'riff') {
+    const mlen = 3 + ((r() * 3) | 0);
+    const motif = [];
+    for (let i = 0; i < mlen; i++) motif.push({ gate: r() < 0.75, deg: qdeg((r() * 10) | 0) });
+    len = mlen * Math.max(2, Math.min(5, (16 / mlen) | 0));
+    for (let i = 0; i < len; i++) {
+      const m = motif[i % mlen], rep = (i / mlen) | 0;
+      steps.push({ gate: m.gate, deg: Math.min(9, m.deg + (rep % 2 ? 2 : 0)),
+                   tie: false, prob: 0.95, ratchet: 1 });
+    }
+  } else {                                // ambient: sparse long tones
+    const g = new Set(); const ng = 2 + ((r() * 3) | 0);
+    while (g.size < ng) g.add((r() * 16) | 0);
+    for (let i = 0; i < 16; i++) steps.push({
+      gate: g.has(i), deg: qdeg((r() * 10) | 0), tie: true, prob: 1, ratchet: 1,
+    });
+  }
+  return { steps, len, pos: 0, style };
+}
+function genSequence() {
+  const r = mulberry32(seed ^ 0x51ab77 ^ (seq.gen++ * 0x9e3779));
+  const styles = audio.dna.styles || SS().styles || ['walk'];
+  const t0 = genTrack(styles[(r() * styles.length) | 0], r); t0.oct = 0;
+  const t1 = genTrack(styles[(r() * styles.length) | 0], r); t1.oct = r() < 0.5 ? 1 : -1;
+  seq.tracks = [t0, t1];
+  seq.drums = genDrums(r);
+  seq.bass = genBass(r);
+  seq.gpos = 0;
+  renderSeqReadout();
+}
+function renderSeqReadout() {
+  const el = document.getElementById('seq-readout');
+  if (!el || !seq.tracks) return;
+  const t = seq.tracks;
+  const om = o => o > 0 ? '↑' : o < 0 ? '↓' : '';
+  el.textContent = `seq  A:${t[0].style}·${t[0].len}  B:${t[1].style}·${t[1].len}${om(t[1].oct)}  drums:${seq.drums ? seq.drums.style : '—'}`;
+}
+function mutateSeq() {                    // evolve: rotate a pattern or rewrite steps
+  if (!seq.tracks) return;
+  if (seq.drums && Math.random() < 0.25) {          // shift one drum lane's phase
+    const lanes = ['kick', 'snare', 'hat', 'tom', 'rim'];
+    const arr = seq.drums[lanes[(Math.random() * lanes.length) | 0]];
+    arr.unshift(arr.pop());
+    return;
+  }
+  const tr = seq.tracks[(Math.random() * 2) | 0];
+  if (Math.random() < 0.2) { tr.steps.unshift(tr.steps.pop()); return; }  // phase shift
+  for (let k = 0; k < 1 + (Math.random() < 0.4 ? 1 : 0); k++) {
+    const s = tr.steps[(Math.random() * tr.len) | 0];
+    if (Math.random() < 0.5) s.gate = !s.gate;
+    else if (s.deg !== undefined) s.deg = (Math.random() * 5 * Math.max(1, audio.dna.oct || SS().synth.oct)) | 0;
+  }
+}
+function playStep(s, t, len, vi) {
+  if (!s.gate) return;
+  if (Math.random() > s.prob * clamp(0.15 + P.density * 1.2, 0, 1)) return;
+  const v = audio.voices[vi], tr = seq.tracks[vi];
+  const SC = audio.scaleNow || JUST_PENTA;
+  const f = rootHz() * 2 * SC[s.deg % 5] * Math.pow(2, (s.deg / 5) | 0) * Math.pow(2, tr.oct);
+  const hits = s.ratchet || 1, sub = len / hits;
+  for (let h = 0; h < hits; h++) {
+    const ht = t + h * sub;
+    if (s.tie && P.glide > 0.01 && hits === 1) {
+      v.osc.frequency.cancelScheduledValues(ht);
+      v.osc.frequency.setTargetAtTime(f, ht, P.glide * 0.18);   // portamento
+    } else {
+      v.osc.frequency.setValueAtTime(f, ht);
+    }
+    const g = v.vca.gain;
+    g.cancelScheduledValues(ht);
+    g.setValueAtTime(Math.max(g.value, 0.0001), ht);
+    const atk = 0.004 + P.attack * 0.22;
+    const ld = audio.dna.lead;
+    const peak = (hits > 1 ? 0.26 : 0.22) * (ld === undefined ? 1 : (vi === ld ? 1.5 : 0.7));
+    g.linearRampToValueAtTime(peak, ht + atk);
+    g.setTargetAtTime(0.0001, ht + atk + 0.002,
+      (hits > 1 ? sub * 0.3 : len * (s.tie ? 1.6 : 0.45)) * (1 + P.attack * 1.6));
+  }
+}
+/* ---- procedural drum machine ----
+   Five synthesized pieces (kick, snare, hats, toms, rim) on a fixed 16 grid
+   that anchors the groove while the melodic tracks phase over it. Each
+   soundscape has a pattern generator style; velocities are humanized,
+   ratchets stutter at high chaos, and every 4th bar ends in a fill. */
+function percHit(t, kind) {        // legacy perc voice — still used by rain events
+  const ctx = audio.ctx, p = audio.perc;
+  if (kind === 'thump') {
+    const o = ctx.createOscillator(); o.type = 'sine';
+    o.frequency.setValueAtTime(95, t);
+    o.frequency.exponentialRampToValueAtTime(38, t + 0.12);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.5, t + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.28);
+    o.connect(g); g.connect(audio.synthBus);
+    o.start(t); o.stop(t + 0.35);
+    return;
+  }
+  const tick = kind === 'tick';
+  p.filter.frequency.setValueAtTime(tick ? 2600 + Math.random() * 3400 : 400 + Math.random() * 4200, t);
+  const g = p.vca.gain;
+  g.cancelScheduledValues(t);
+  g.setValueAtTime(0.0001, t);
+  g.linearRampToValueAtTime(tick ? 0.55 : 0.45, t + 0.004);
+  g.exponentialRampToValueAtTime(0.0001, t + (tick ? 0.03 : 0.08 + P.fade * 0.12));
+}
+function spawnGrain(t) {           // one particle of the granular cloud
+  const ctx = audio.ctx, kind = (audio.dna.tex || SS().tex)[1];
+  const SC = audio.scaleNow || JUST_PENTA;
+  const deg = (Math.random() * 10) | 0;
+  const f = rootHz() * 2 * SC[deg % 5] * Math.pow(2, (deg / 5) | 0)
+          * (Math.random() < 0.35 ? 2 : 1);
+  const dur = 0.03 + Math.random() * 0.1;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.05 + Math.random() * 0.06, t + dur * 0.3);
+  g.gain.linearRampToValueAtTime(0.0001, t + dur);
+  let out = g;
+  if (ctx.createStereoPanner) {
+    const p = ctx.createStereoPanner(); p.pan.value = Math.random() * 2 - 1;
+    g.connect(p); out = p;
+  }
+  out.connect(audio.grainGain);
+  if (kind === 'noise') {
+    const src = ctx.createBufferSource(); src.buffer = audio.noiseBuf; src.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+    bp.frequency.value = Math.min(9000, f * 2); bp.Q.value = 9;
+    src.connect(bp); bp.connect(g);
+    src.start(t); src.stop(t + dur + 0.02);
+  } else {
+    const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = f;
+    o.connect(g);
+    o.start(t); o.stop(t + dur + 0.02);
+  }
+}
+function drumTune() { return (audio.dna.drumTune || 1) * (0.55 + P.kit * 0.9); }
+function duckAt(t, amt) {
+  if (amt < 0.02 || !audio.duck) return;
+  const g = audio.duck.gain;
+  g.cancelScheduledValues(t);
+  g.setValueAtTime(g.value, t);
+  g.linearRampToValueAtTime(Math.max(0.12, 1 - amt), t + 0.02);
+  g.setTargetAtTime(1, t + 0.06, 0.1);
+}
+function drumKick(t, v) {
+  const ctx = audio.ctx;
+  const tune = drumTune();
+  duckAt(t, P.duck * v);                       // sidechain: the mix breathes around the kick
+  const o = ctx.createOscillator(); o.type = 'sine';
+  o.frequency.setValueAtTime(120 * tune, t);
+  o.frequency.exponentialRampToValueAtTime(34 * tune, t + 0.11);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.75 * v, t + 0.004);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.26);
+  const c = ctx.createOscillator(); c.type = 'square'; c.frequency.value = 900;   // click transient
+  const cg = ctx.createGain();
+  cg.gain.setValueAtTime(0.12 * v, t);
+  cg.gain.exponentialRampToValueAtTime(0.0001, t + 0.015);
+  o.connect(g); g.connect(audio.drumBus);
+  c.connect(cg); cg.connect(audio.drumBus);
+  o.start(t); o.stop(t + 0.32); c.start(t); c.stop(t + 0.03);
+}
+function drumSnare(t, v) {
+  const ctx = audio.ctx;
+  const src = ctx.createBufferSource(); src.buffer = audio.noiseBuf; src.loop = true;
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1800; bp.Q.value = 0.9;
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.5 * v, t + 0.003);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.14);
+  src.connect(bp); bp.connect(g); g.connect(audio.drumBus);
+  const tune = drumTune();
+  const o = ctx.createOscillator(); o.type = 'triangle';        // tonal body
+  o.frequency.setValueAtTime(196 * tune, t);
+  o.frequency.exponentialRampToValueAtTime(150 * tune, t + 0.06);
+  const og = ctx.createGain();
+  og.gain.setValueAtTime(0.25 * v, t);
+  og.gain.exponentialRampToValueAtTime(0.0001, t + 0.09);
+  o.connect(og); og.connect(audio.drumBus);
+  src.start(t); src.stop(t + 0.2); o.start(t); o.stop(t + 0.12);
+}
+function drumHat(t, v, open) {
+  const ctx = audio.ctx;
+  const src = ctx.createBufferSource(); src.buffer = audio.noiseBuf; src.loop = true;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass';
+  hp.frequency.value = 7200 * Math.sqrt(drumTune());
+  const g = ctx.createGain();
+  const dec = open ? 0.28 : 0.045;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.3 * v, t + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dec);
+  src.connect(hp); hp.connect(g); g.connect(audio.drumBus);
+  src.start(t); src.stop(t + dec + 0.05);
+}
+function drumTom(t, v, pitch) {
+  const ctx = audio.ctx;
+  const o = ctx.createOscillator(); o.type = 'sine';
+  const tune = drumTune();
+  o.frequency.setValueAtTime(pitch * 1.4 * tune, t);
+  o.frequency.exponentialRampToValueAtTime(pitch * tune, t + 0.09);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.5 * v, t + 0.004);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
+  o.connect(g); g.connect(audio.drumBus);
+  o.start(t); o.stop(t + 0.28);
+}
+function drumRim(t, v) {
+  const ctx = audio.ctx;
+  const o = ctx.createOscillator(); o.type = 'sine';
+  o.frequency.value = 1750 * drumTune();
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.35 * v, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.03);
+  o.connect(g); g.connect(audio.drumBus);
+  o.start(t); o.stop(t + 0.05);
+}
+function drumClap(t, v) {           // three quick taps + body — the 909 trick
+  const ctx = audio.ctx, tune = drumTune();
+  for (let k = 0; k < 3; k++) {
+    const src = ctx.createBufferSource(); src.buffer = audio.noiseBuf; src.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+    bp.frequency.value = 1100 * tune; bp.Q.value = 1.6;
+    const g = ctx.createGain();
+    const tt = t + k * 0.012;
+    g.gain.setValueAtTime(0.0001, tt);
+    g.gain.linearRampToValueAtTime(0.32 * v * (k === 2 ? 1 : 0.6), tt + 0.002);
+    g.gain.exponentialRampToValueAtTime(0.0001, tt + (k === 2 ? 0.16 : 0.02));
+    src.connect(bp); bp.connect(g); g.connect(audio.drumBus);
+    src.start(tt); src.stop(tt + 0.22);
+  }
+}
+function drumShaker(t, v) {          // soft-attack swish
+  const ctx = audio.ctx;
+  const src = ctx.createBufferSource(); src.buffer = audio.noiseBuf; src.loop = true;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass';
+  hp.frequency.value = 5200 * Math.sqrt(drumTune());
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.16 * v, t + 0.018);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.08);
+  src.connect(hp); hp.connect(g); g.connect(audio.drumBus);
+  src.start(t); src.stop(t + 0.12);
+}
+function drumCow(t, v) {             // two detuned squares — the 808 cowbell
+  const ctx = audio.ctx, tune = drumTune();
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.22 * v, t);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass';
+  bp.frequency.value = 700 * tune; bp.Q.value = 1.4;
+  [540, 800].forEach(f => {
+    const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = f * tune;
+    o.connect(bp); o.start(t); o.stop(t + 0.14);
+  });
+  bp.connect(g); g.connect(audio.drumBus);
+}
+function drumRide(t, v) {            // metallic wash: square + bright noise, long
+  const ctx = audio.ctx, tune = drumTune();
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.12 * v, t + 0.004);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + 0.55);
+  const o = ctx.createOscillator(); o.type = 'square'; o.frequency.value = 3700 * tune;
+  const og = ctx.createGain(); og.gain.value = 0.25;
+  o.connect(og); og.connect(g);
+  const src = ctx.createBufferSource(); src.buffer = audio.noiseBuf; src.loop = true;
+  const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 6200;
+  src.connect(hp); hp.connect(g);
+  g.connect(audio.drumBus);
+  o.start(t); o.stop(t + 0.6); src.start(t); src.stop(t + 0.6);
+}
+
+const DRUM_LANES = ['kick', 'snare', 'hat', 'tom', 'rim', 'clap', 'shk', 'cow', 'ride'];
+function genDrums(r) {
+  const style = audio.dna.drumStyle || SS().drumStyle || 'sparse';
+  const L = 16, lane = () => new Array(L).fill(null);
+  const d = { style };
+  DRUM_LANES.forEach(k => { d[k] = lane(); });
+  const put = (arr, i, v, extra) => { arr[((i % L) + L) % L] = Object.assign({ v }, extra); };
+  if (style === 'four') {              // techno: floor kicks, backbeat, offbeat hats
+    for (let i = 0; i < L; i += 4) put(d.kick, i, 0.95);
+    put(d.snare, 4, 0.85); put(d.snare, 12, 0.9);
+    if (r() < 0.5) { put(d.clap, 4, 0.7); put(d.clap, 12, 0.75); }
+    for (let i = 2; i < L; i += 4) put(d.hat, i, 0.7, { o: r() < 0.25 });
+    for (let i = 0; i < L; i++) {
+      if (!d.hat[i] && r() < 0.35) put(d.hat, i, 0.3 + r() * 0.25);
+      if (r() < 0.6) put(d.shk, i, 0.25 + r() * 0.3);
+    }
+  } else if (style === 'broken') {     // syncopated kick, displaced snare
+    euclidPat(3 + ((r() * 3) | 0), L, r).forEach((g, i) => g && put(d.kick, i, 0.8 + r() * 0.2));
+    put(d.snare, 4, 0.9); put(d.snare, 11 + ((r() * 3) | 0), 0.7);
+    for (let i = 0; i < L; i++) {
+      if (r() < 0.5) put(d.hat, i, 0.25 + r() * 0.5, { o: r() < 0.12 });
+      if (i % 2 && r() < 0.4) put(d.shk, i, 0.2 + r() * 0.25);
+    }
+  } else if (style === 'ticky') {      // hats + rims + shakers, no kick
+    for (let i = 0; i < L; i++) {
+      if (r() < 0.8) put(d.hat, i, 0.2 + r() * 0.6,
+        { o: r() < 0.1, rt: r() < P.chaos * 0.4 ? 2 + ((r() * 2) | 0) : 1 });
+      if (r() < 0.55) put(d.shk, i, 0.2 + r() * 0.4);
+    }
+    euclidPat(2 + ((r() * 3) | 0), L, r).forEach((g, i) => g && put(d.rim, i, 0.5 + r() * 0.4));
+    euclidPat(2, L, r).forEach((g, i) => g && r() < 0.5 && put(d.cow, i, 0.4));
+  } else if (style === 'doom') {       // slow massive pulse, distant toms, ride ghost
+    put(d.kick, 0, 1);
+    if (r() < 0.6) put(d.kick, 10 + ((r() * 4) | 0), 0.7);
+    euclidPat(2, L, r).forEach((g, i) => g && put(d.tom, i, 0.6, { p: 70 + r() * 60 }));
+    if (r() < 0.5) put(d.ride, 0, 0.35);
+  } else if (style === 'idm') {        // every lane its own euclid, ratchets everywhere
+    ['kick', 'snare', 'hat', 'clap', 'cow'].forEach(k => {
+      if (k !== 'kick' && k !== 'hat' && r() < 0.4) return;   // sometimes skip a lane
+      euclidPat(2 + ((r() * 7) | 0), L, r).forEach((on, i) => on && put(d[k], i, 0.3 + r() * 0.7,
+        { o: k === 'hat' && r() < 0.2, rt: r() < 0.35 ? 2 + ((r() * 3) | 0) : 1 }));
+    });
+  } else if (style === 'dubwise') {    // one-drop: everything leans on beat 3
+    put(d.kick, 8, 0.95);
+    put(d.rim, 8, 0.6);
+    put(d.rim, 4, 0.45 + r() * 0.2); put(d.rim, 12, 0.45 + r() * 0.2);
+    for (let i = 2; i < L; i += 4) if (r() < 0.7) put(d.hat, i, 0.35, { o: i === 14 && r() < 0.4 });
+    for (let i = 0; i < L; i++) if (r() < 0.25) put(d.shk, i, 0.2);
+  } else if (style === 'trap') {       // halftime: snare on 8 only, triplet hat rolls
+    put(d.kick, 0, 1);
+    [3, 6, 10, 11, 14].forEach(i => r() < 0.4 && put(d.kick, i, 0.75));
+    put(d.snare, 8, 0.95); if (r() < 0.5) put(d.clap, 8, 0.7);
+    for (let i = 0; i < L; i++) put(d.hat, i, 0.3 + (i % 4 === 0 ? 0.2 : 0),
+      { rt: r() < 0.3 ? 3 : 1, o: i === 15 && r() < 0.5 });
+  } else if (style === 'breaks') {     // breakbeat: ghosted snares, chopped
+    put(d.kick, 0, 0.95); put(d.kick, 10, 0.85);
+    if (r() < 0.5) put(d.kick, 7, 0.6);
+    put(d.snare, 4, 0.9); put(d.snare, 12, 0.9);
+    [7, 9, 15].forEach(i => r() < 0.6 && put(d.snare, i, 0.25, { rt: r() < 0.3 ? 2 : 1 }));
+    for (let i = 0; i < L; i += 2) put(d.hat, i, 0.4 + r() * 0.2, { o: i === 14 && r() < 0.3 });
+  } else if (style === 'clave') {      // son clave on rim, conga toms, tumbao-ish kick
+    [0, 3, 6, 10, 12].forEach(i => put(d.rim, i, 0.75));
+    put(d.kick, 0, 0.8); if (r() < 0.7) put(d.kick, 7, 0.6);
+    euclidPat(5, L, r).forEach((g, i) => g && put(d.tom, i, 0.45, { p: 130 + r() * 90 }));
+    for (let i = 0; i < L; i += 2) put(d.shk, i, 0.3);
+    if (r() < 0.5) put(d.cow, 4, 0.5);
+  } else if (style === 'gamelanD') {   // colotomic: gong cycle + interlocking metal
+    put(d.tom, 0, 0.85, { p: 52 });                       // the gong
+    euclidPat(4, L, r).forEach((g, i) => g && i && put(d.cow, i, 0.5 + r() * 0.3));
+    euclidPat(7, L, r).forEach((g, i) => g && put(d.rim, i, 0.35 + r() * 0.3));
+    if (r() < 0.4) put(d.ride, 8, 0.25);
+  } else {                             // sparse: a heartbeat and dust
+    put(d.kick, 0, 0.7);
+    if (r() < 0.5) put(d.rim, 8 + ((r() * 4) | 0), 0.4);
+    for (let i = 0; i < L; i++) if (r() < 0.12) put(d.hat, i, 0.2, { o: false });
+    if (r() < 0.3) put(d.ride, 0, 0.2);
+  }
+  return d;
+}
+
+const DRUM_FN = {
+  kick:  (t, v) => drumKick(t, v),
+  snare: (t, v) => drumSnare(t, v),
+  hat:   (t, v, c) => drumHat(t, v, c.o),
+  tom:   (t, v, c) => drumTom(t, v, c.p || 110),
+  rim:   (t, v) => drumRim(t, v),
+  clap:  (t, v) => drumClap(t, v),
+  shk:   (t, v) => drumShaker(t, v),
+  cow:   (t, v) => drumCow(t, v),
+  ride:  (t, v) => drumRide(t, v),
+};
+// arrange: how late in the 8-bar arc each lane enters (0 = from the start)
+const LANE_ORDER = { hat: 0, shk: 0, rim: 1, kick: 2, snare: 3, clap: 3, cow: 4, tom: 4, ride: 5 };
+
+function genBass(r) {
+  // bassline styled by the active drum groove — the glue between kit and chord
+  const ds = audio.dna.drumStyle || SS().drumStyle || 'sparse';
+  const L = 16, steps = new Array(L).fill(null);
+  const put = (i, deg, v, ext) => { steps[((i % L) + L) % L] = Object.assign({ deg, v }, ext); };
+  if (ds === 'four' || ds === 'trap' || ds === 'idm') {   // pump: 8ths on the root
+    for (let i = 0; i < L; i += 2) put(i, r() < 0.2 ? 3 : 0, i % 4 === 0 ? 0.9 : 0.6);
+  } else if (ds === 'dubwise') {                          // offbeat skank
+    put(0, 0, 0.9);
+    [2, 6, 10, 14].forEach(i => r() < 0.85 && put(i, r() < 0.3 ? 2 : 0, 0.8, { slide: r() < 0.3 }));
+  } else if (ds === 'clave') {                            // tumbao
+    put(0, 0, 0.85); put(6, 2, 0.7); put(12, 0, 0.8); put(14, 3, 0.6);
+  } else if (ds === 'breaks' || ds === 'broken') {        // syncopated euclid line
+    euclidPat(4 + ((r() * 4) | 0), L, r).forEach((g, i) =>
+      g && put(i, [0, 0, 2, 3][(r() * 4) | 0], 0.6 + r() * 0.3, { slide: r() < 0.25 }));
+  } else {                                                // drone: long roots
+    put(0, 0, 0.8, { slide: true, long: true });
+    if (r() < 0.4) put(8, r() < 0.5 ? 3 : 0, 0.6, { long: true });
+  }
+  if (audio.bassOsc) audio.bassOsc.type =
+    (ds === 'four' || ds === 'trap' || ds === 'breaks') ? 'square' : 'sine';
+  return steps;
+}
+function playBass(i, t, len) {
+  if (P.bass < 0.01 || !seq.bass || !audio.bassOsc) return;
+  const s = seq.bass[i];
+  if (!s) return;
+  const SC = audio.scaleNow || JUST_PENTA;
+  const f = Math.max(28, rootHz() * 0.5 * SC[s.deg % 5]);
+  if (s.slide && P.glide > 0.005) {
+    audio.bassOsc.frequency.cancelScheduledValues(t);
+    audio.bassOsc.frequency.setTargetAtTime(f, t, 0.04 + P.glide * 0.1);
+  } else {
+    audio.bassOsc.frequency.setValueAtTime(f, t);
+  }
+  const g = audio.bassVca.gain;
+  g.cancelScheduledValues(t);
+  g.setValueAtTime(Math.max(g.value, 0.0001), t);
+  g.linearRampToValueAtTime(0.55 * P.bass * s.v, t + 0.012);
+  g.setTargetAtTime(0.0001, t + 0.015, len * (s.long ? 3.5 : 0.5));
+}
+function playDrums(i, t, len) {
+  if (P.drums < 0.01 || !seq.drums) return;
+  const bar = (seq.gpos / 16) | 0;
+  // fills: last 4 steps of every 4th bar; kind is hashed per-bar so the whole
+  // window agrees — roll, tom run, stutter, or a dropout (the silence IS the fill)
+  if (bar % 4 === 3 && i >= 12 && Math.random() < P.fills * (0.4 + P.chaos * 0.5)) {
+    const fk = ((bar * 2654435761) >>> 0) % 4;
+    if (fk === 3) return;                                  // dropout
+    const n = 2 + ((Math.random() * 2) | 0);
+    for (let h = 0; h < n; h++) {
+      const ht = t + h * len / n, u = (i - 12 + h / n) / 4;
+      if (fk === 0) drumSnare(ht, 0.3 + u * 0.6);          // roll, crescendo
+      else if (fk === 1) drumTom(ht, 0.5 + u * 0.3, 190 - u * 110);  // run, descending
+      else drumClap(ht, 0.35 + u * 0.3);                   // stutter
+    }
+    return;
+  }
+  const d = seq.drums;
+  const cyc = bar % 8;
+  const laneOn = k => P.arrange < 0.02 || (cyc + 1) / 8 >= (LANE_ORDER[k] / 6) * P.arrange;
+  DRUM_LANES.forEach(k => {
+    const cell = d[k][i];
+    if (!cell || !laneOn(k)) return;
+    const v = cell.v * (0.85 + Math.random() * 0.3);       // humanized velocity
+    const rt = cell.rt || 1;
+    for (let h = 0; h < rt; h++) DRUM_FN[k](t + h * len / rt, h ? v * 0.7 : v, cell);
+  });
+  // ghost notes: quiet in-between hits that give the groove connective tissue
+  if (P.ghost > 0.02) {
+    if (!d.snare[i] && !d.clap[i] && Math.random() < P.ghost * 0.25) drumSnare(t, 0.1 + Math.random() * 0.1);
+    if (!d.hat[i] && Math.random() < P.ghost * 0.45) drumHat(t, 0.1 + Math.random() * 0.1, false);
+  }
+}
+
+/* ---- mod matrix: the patch bay ----
+   Sources are bipolar (−1..1); each cable is [source, destination, amount].
+   Note the visual field itself is a source: motion and coverage patch in. */
+function modSources() {
+  const tri = x => 2 * Math.abs(2 * (x - Math.floor(x)) - 1) - 1;
+  return {
+    lfo1: Math.sin(tGlobal * (0.02 + P.lfo1 * 1.4) * 6.2832),
+    lfo2: tri(tGlobal * (0.02 + P.lfo2 * 0.9)),
+    snh: audio.shVal,
+    noise: noise2(tGlobal * 0.7, 55.5) * 1.4,
+    motion: clamp(metrics.motion * 18 - 1, -1, 1),
+    cov: metrics.cov * 2 - 1,
+    mic: mic.level * 2 - 1,
+    ptrx: pointer.amt > 0.02 ? pointer.x / W * 2 - 1 : 0,
+    ptry: pointer.amt > 0.02 ? (1 - pointer.y / H) * 2 - 1 : 0,
+    walk: clamp((audio.harm - 1.05) * 3, -1, 1),
+  };
+}
+const MOD_SRCS = ['lfo1', 'lfo2', 'snh', 'noise', 'motion', 'cov', 'mic', 'ptry', 'walk'];
+const MOD_DSTS = ['pitch', 'cutoff', 'reso', 'fold', 'amp', 'pan', 'echo', 'verb', 'time', 'rate'];
+function genRandomPatch() {
+  const n = 3 + ((Math.random() * 3) | 0), p = [];
+  for (let i = 0; i < n; i++) {
+    p.push([MOD_SRCS[(Math.random() * MOD_SRCS.length) | 0],
+            MOD_DSTS[(Math.random() * MOD_DSTS.length) | 0],
+            +((Math.random() * 2 - 1).toFixed(2))]);
+  }
+  return p;
+}
+function activePatch() { return audio.patch || SS().synth.patch; }
+
+/* ---- sonic DNA: cross-breeding on top of the genre ----
+   Each dimension independently overrides the scape with some probability,
+   so two rolls of the same genre can differ in tempo, groove, patterns,
+   drum kit, tuning system, chord voicing, drone character, and space.
+   Manual scape selection clears the DNA (pure genre); RANDOMIZE mutates. */
+function rollDNA(R) {
+  const dna = {};
+  const maybe = (p, fn) => { if (R() < p) fn(); };
+  maybe(0.6,  () => dna.tempoMul = 0.55 + R() * 1.3);
+  maybe(0.5,  () => dna.swing = R() < 0.4 ? 0 : R() * 0.55);
+  maybe(0.45, () => {
+    const all = ['euclid', 'arp', 'walk', 'riff', 'ambient'];
+    dna.styles = [all[(R() * 5) | 0], all[(R() * 5) | 0]];
+  });
+  maybe(0.45, () => {
+    const ds = ['four', 'broken', 'ticky', 'doom', 'idm', 'sparse', 'dubwise', 'trap', 'breaks', 'clave', 'gamelanD'];
+    dna.drumStyle = ds[(R() * ds.length) | 0];
+  });
+  maybe(0.4,  () => {
+    dna.bank = ['consonant', 'dissonant', 'harmonics'][(R() * 3) | 0];
+    const b = SCALE_BANKS[dna.bank];
+    audio.scaleNow = b[(R() * b.length) | 0];
+  });
+  maybe(0.4,  () => dna.reg = ((R() * 3) | 0) - 1);
+  maybe(0.5,  () => {                     // chord voicing: which third, which top
+    dna.third = [6/5, 5/4, 4/3, 9/8][(R() * 4) | 0];
+    dna.top = [2, 7/4, 16/9, 15/8][(R() * 4) | 0];
+  });
+  maybe(0.5,  () => dna.dfm = [[0.251, 0.9], [0.501, 0.4], [1.003, 0.7], [1.618, 0.6],
+                               [2.01, 0.5], [3.507, 0.8], [4.02, 0.5]][(R() * 7) | 0]);
+  maybe(0.4,  () => dna.sweep = [0.02 + R() * 0.6, 0.4 + R() * 1.3]);
+  maybe(0.4,  () => dna.echoRatio = [1.13, 1.34, 1.5, 2, 3][(R() * 5) | 0]);
+  maybe(0.45, () => dna.tex = [0.4 + R() * 2.4, R() < 0.5 ? 'sine' : 'noise']);
+  maybe(0.55, () => dna.drumTune = 0.55 + R() * 1.2);
+  maybe(0.4,  () => dna.fbMul = 0.5 + R() * 1.2);
+  maybe(0.4,  () => dna.wetMul = 0.5 + R() * 1.3);
+  maybe(0.4,  () => dna.vcf = 0.5 + R() * 1.8);
+  maybe(0.6,  () => {                     // voice waveforms from the full palette
+    const wfs = ['sine', 'triangle', 'sawtooth', 'square'];
+    dna.wf = [wfs[(R() * 4) | 0], wfs[(R() * 4) | 0]];
+    if (audio.voices) audio.voices.forEach((v, i) => { v.osc.type = dna.wf[i]; });
+  });
+  maybe(0.4,  () => {                     // drone wave from ALL recipes, not the genre's
+    const all = ['brass', 'glass', 'organ', 'fractal', 'saw', 'metal', 'hollow', 'vox'];
+    const wsel = document.getElementById('p-wave');
+    wsel.value = all[(R() * all.length) | 0];
+    wsel.dispatchEvent(new Event('change'));
+  });
+  maybe(0.6, () => {                      // chord progression: looping just roots
+    const PROGS = [
+      [1, 8/5, 6/5, 9/5],      // i–VI–III–VII (the minor pop loop)
+      [1, 4/3],                // i–iv sway
+      [1, 3/2, 8/5, 4/3],      // i–v–VI–iv
+      [1, 9/5, 8/5, 9/5],      // i–VII–VI–VII
+      [1, 6/5, 4/3, 3/2],      // ascending
+      [1, 16/9, 4/3, 8/5],
+    ];
+    dna.prog = PROGS[(R() * PROGS.length) | 0];
+  });
+  maybe(0.75, () => {                     // mix focus: what KIND of track is this?
+    const M = {
+      beat:     { drums: 1.35, voices: 0.9,  pads: 0.55, tex: 0.5, choir: 0.4 },
+      pad:      { drums: 0.35, voices: 0.7,  pads: 1.35, tex: 1.2, choir: 1.3 },
+      lead:     { drums: 0.8,  voices: 1.35, pads: 0.6,  tex: 0.6, choir: 0.5 },
+      texture:  { drums: 0.5,  voices: 0.6,  pads: 0.9,  tex: 1.6, choir: 0.9 },
+      balanced: { drums: 1,    voices: 1,    pads: 1,    tex: 1,   choir: 1 },
+    };
+    const keys = Object.keys(M);
+    dna.mixName = keys[(R() * keys.length) | 0];
+    dna.mix = M[dna.mixName];
+  });
+  maybe(0.5, () => dna.lead = R() < 0.5 ? 0 : 1);   // one voice steps forward
+  maybe(0.4, () => dna.gate = 0.2 + R() * 0.7);     // pattern density character
+  maybe(0.4, () => dna.oct = 1 + ((R() * 3) | 0));  // melodic range
+  audio.dna = dna;
+}
+function renderPatch() {
+  const out = document.getElementById('patch-out');
+  if (!out) return;
+  out.textContent = '';
+  activePatch().forEach(([s, d, a]) => {
+    const row = document.createElement('div');
+    row.className = 'pcable';
+    row.textContent = `${s} ▸ ${d}  ${a >= 0 ? '+' : ''}${(+a).toFixed(2)}`;
+    out.appendChild(row);
+  });
+  if (audio.dna && Object.keys(audio.dna).length) {
+    const row = document.createElement('div');
+    row.textContent = 'dna: ' + Object.keys(audio.dna).join(' · ');
+    out.appendChild(row);
+  }
+}
+
+function audioUpdate(dt) {
+  const ctx = audio.ctx, now = ctx.currentTime;
+  audio.frame++;
+  audio.rotPhase += dt * (0.04 + P.speed * 0.08 + P.chaos * 0.06);  // stereo field spin
+
+  // chord progression: DNA picks a loop of just roots, advancing every 4 bars
+  // in sync with the song form — pull and resolution instead of pure wander
+  if (audio.dna.prog) {
+    const p4 = (seq.gpos / 64) | 0;
+    if (p4 !== audio.progPos) {
+      audio.progPos = p4;
+      let m = audio.dna.prog[p4 % audio.dna.prog.length];
+      while (m > 1.5) m /= 2;
+      while (m < 0.75) m *= 2;
+      audio.harm = m;
+    }
+  } else
+  // harmonic walk: the root wanders a just lattice, folded into a fixed range;
+  // chaos and speed shorten the stride. Long glide constants make it a drift,
+  // not a jump — and every scale-mutation ride-along re-colors the blips.
+  if (now >= audio.nextWalk) {
+    const move = WALK_MOVES[(Math.random() * WALK_MOVES.length) | 0];
+    audio.harm *= move;
+    while (audio.harm > 1.5) audio.harm /= 2;
+    while (audio.harm < 0.75) audio.harm *= 2;
+    if (Math.random() < 0.25 + P.chaos * 0.5) {
+      const bank = SCALE_BANKS[audio.dna.bank || SS().bank];
+      audio.scaleNow = bank[(Math.random() * bank.length) | 0];
+      if (Math.random() < 0.5) genSequence();   // new scale, sometimes a new phrase
+    }
+    const stride = 5 + Math.random() * Math.max(3, 22 - P.chaos * 14 - P.speed * 4);
+    audio.nextWalk = now + stride;
+  }
+
+  // event generator: rare gestures, weights + rate set by the soundscape
+  if (audio.on && now >= audio.nextEvent) {
+    const w = SS().ev, tot = w[0] + w[1] + w[2];
+    let pick = Math.random() * tot, idx = 0;
+    while (pick > w[idx]) { pick -= w[idx]; idx++; }
+    EVENTS[idx](now + 0.05);
+    audio.nextEvent = now + (5 + Math.random() * Math.max(4, 26 - P.chaos * 18)) / SS().eventMul;
+  }
+
+  if (audio.frame % 5 === 0) {
+    // song form: 32-bar INTRO→BUILD→FULL→BREAK cycle; arrange sets its strength.
+    // Each section reshapes the balance of drums / voices / pads / echo bloom.
+    const bar = (seq.gpos / 16) | 0;
+    const SECT = [[0.15, 0.55, 1.15, 1.0],   // intro: pads breathe, drums distant
+                  [0.7,  0.9,  1.0,  1.05],  // build
+                  [1.15, 1.15, 0.85, 1.0],   // full
+                  [0.1,  0.7,  1.2,  1.45]][((bar / 8) | 0) % 4];  // break: echo blooms
+    const ar = P.arrange;
+    const sect = { drums: 1 - ar + ar * SECT[0], voices: 1 - ar + ar * SECT[1],
+                   pads: 1 - ar + ar * SECT[2], fb: 1 - ar + ar * SECT[3] };
+    const mix = audio.dna.mix || {};
+
+    // rebuild drone wave when its recipe inputs change (throttled + keyed)
+    const wk = P.wave + '|' + P.complex + '|' + seed;
+    if (wk !== audio.waveKey) { updateDroneWave(); audio.waveKey = wk; }
+
+    // drone chord: root from hue, register from scale, voicing from symmetry
+    const root = rootHz();
+    const third = audio.dna.third || (P.sym % 2 ? 6/5 : 5/4);
+    const top = audio.dna.top || (P.sym >= 7 ? 7/4 : 2);
+    const freqs = [root * 0.5, root, root * third, root * top];
+    freqs.forEach((f, i) => audio.oscs[i].frequency.setTargetAtTime(f, now, 0.25));
+
+    // modulated drone: per-voice FM at a scape-defined ratio, with depth that
+    // breathes on its own noise path — plus a resonant sweep gliding across
+    const dfm = audio.dna.dfm || SS().dfm;
+    audio.droneMods.forEach((dmv, i) => {
+      dmv.osc.frequency.setTargetAtTime(freqs[i] * dfm[0] * (1 + i * 0.002), now, 0.3);
+      const dBreath = 0.55 + 0.45 * (noise2(tGlobal * 0.07, 300 + i * 9) * 0.714 + 0.5);
+      dmv.g.gain.setTargetAtTime(freqs[i] * dfm[1] * dBreath * (0.3 + P.fm * 1.7), now, 0.4);
+    });
+    const sw = audio.dna.sweep || SS().sweep;
+    const swF = 600 * Math.pow(2, 1 + Math.sin(tGlobal * sw[0] * 6.2832) * sw[1]);
+    audio.sweep.frequency.setTargetAtTime(Math.min(9000, Math.max(150, swF)), now, 0.15);
+
+    // formant choir: sings root + third an octave up; each voice's mouth
+    // wanders the vowel circle on its own noise path, level breathes slowly
+    const choirFreqs = [root * 2, root * third * 2];
+    audio.choir.forEach((cv, v) => {
+      cv.osc.frequency.setTargetAtTime(choirFreqs[v], now, 0.4);
+      let A, B, fr;
+      if (mic.on && mic.level > 0.06) {
+        // your mouth steers theirs: brightness → dark→bright vowel path
+        const pos = Math.max(0, Math.min(3.99, mic.vow + v * 0.25));
+        const i0 = pos | 0; fr = pos - i0;
+        A = VOWELS[VSEQ[i0]]; B = VOWELS[VSEQ[i0 + 1]];
+      } else {
+        let pos = (noise2(tGlobal * 0.06 * (1 + v * 0.4), 91 + v * 13) * 0.714 + 0.5) * 5;
+        pos = ((pos % 5) + 5) % 5;
+        const i0 = pos | 0; fr = pos - i0;
+        A = VOWELS[i0 % 5]; B = VOWELS[(i0 + 1) % 5];
+      }
+      cv.filters.forEach((bp, k) =>
+        bp.frequency.setTargetAtTime(A[k] + (B[k] - A[k]) * fr, now, 0.3));
+    });
+    const breath = noise2(tGlobal * 0.05, 203.7) * 0.714 + 0.5;
+    audio.choirGain.gain.setTargetAtTime(
+      P.choir * SS().choirMul * 0.22 * (0.35 + 0.65 * breath)
+      * (1 + mic.level * P.micreact * 1.6) * sect.pads * (mix.choir || 1), now, 0.5);
+
+    // living drone: spread sets width, but each voice also wanders —
+    // noise2-driven detune + gain wobble, and the whole field slowly rotates
+    const width = Math.min(1, P.spread / 240);
+    audio.oscs.forEach((o, i) => {
+      const wobD = noise2(tGlobal * (0.22 + 0.09 * i), i * 31.7) * P.chaos * 28;   // cents
+      o.detune.setTargetAtTime((i - 1.5) * (2 + P.spread * 0.08) + wobD, now, 0.2);
+      const wobG = 1 + noise2(tGlobal * (0.11 + 0.06 * i), i * 17.3) * P.chaos * 0.7;
+      audio.oscGains[i].gain.setTargetAtTime(
+        Math.max(0.04, audio.baseGains[i] * wobG), now, 0.3);
+      if (audio.oscPans[i]) {
+        const ang = audio.rotPhase + (i * Math.PI) / 2;
+        audio.oscPans[i].pan.setTargetAtTime(Math.sin(ang) * width, now, 0.25);
+      }
+    });
+
+    // ping-pong echo: time from speed; pointer x scrubs L/R apart (Doppler-ish)
+    const et = 0.5 / (0.4 + P.speed * 0.6) * audio.timeMod;
+    const tilt = (pointer.x / W - 0.5) * 0.35 * pointer.amt;
+    audio.echoL.delayTime.setTargetAtTime(et * (1 - tilt), now, 0.4);
+    audio.echoR.delayTime.setTargetAtTime(et * (audio.dna.echoRatio || SS().echoRatio) * (1 + tilt), now, 0.4);
+    audio.echoFb.gain.setTargetAtTime(
+      Math.min(0.8, (0.12 + P.chaos * 0.55) * SS().fbMul * (audio.dna.fbMul || 1) * sect.fb), now, 0.3);
+
+    // FX pedalboard
+    audio.ringCar.frequency.setTargetAtTime(root * 2.618, now, 0.3);  // golden-ratio clang
+    audio.ringWet.gain.setTargetAtTime(P.ring, now, 0.2);
+    audio.ringDry.gain.setTargetAtTime(1 - P.ring * 0.85, now, 0.2);
+    audio.phWet.gain.setTargetAtTime(P.phaser, now, 0.2);
+    audio.phDepth.gain.setTargetAtTime(P.phaser * 600, now, 0.3);
+    audio.phLfo.frequency.setTargetAtTime(0.15 + P.speed * 0.3, now, 0.5);
+    audio.trem.gain.setTargetAtTime(1 - P.trem * 0.45, now, 0.2);
+    audio.tremDepth.gain.setTargetAtTime(P.trem * 0.45, now, 0.2);
+    audio.tremLfo.frequency.setTargetAtTime((0.3 + P.speed * 0.7) * 4, now, 0.3);
+
+    // ---- mod matrix: sum every cable into its destination, then apply ----
+    const msrc = modSources();
+    const dst = {};
+    activePatch().forEach(([s, d, a]) => { dst[d] = (dst[d] || 0) + (msrc[s] || 0) * a; });
+    const D = k => clamp(dst[k] || 0, -1.5, 1.5);
+    audio.rateMod = Math.pow(2, clamp(D('rate'), -1, 1));
+    audio.verbMod = 1 + D('verb') * 0.6;
+    audio.timeMod = 1 + D('time') * 0.35;
+    audio.voices.forEach((v, i) => {
+      v.osc.detune.setTargetAtTime(D('pitch') * 140 + (i ? 1 : -1) * (4 + P.detune * 45), now, 0.08);
+      const cf = 1900 * (audio.dna.vcf || 1) * Math.pow(2, D('cutoff') * 1.6) * (0.7 + P.chaos * 0.6);
+      v.filter.frequency.setTargetAtTime(clamp(cf, 130, 11000), now, 0.1);
+      v.filter.Q.setTargetAtTime(clamp(1.2 + D('reso') * 9, 0.3, 16), now, 0.15);
+      v.foldPre.gain.setTargetAtTime(clamp(0.25 + P.fold * 1.6 + D('fold') * 1.6, 0.15, 3.6), now, 0.1);
+      if (v.pan) v.pan.pan.setTargetAtTime(clamp((i ? 1 : -1) * 0.4 + D('pan') * 0.8, -1, 1), now, 0.15);
+      v.echoSend.gain.setTargetAtTime(
+        clamp((0.25 + D('echo') * 0.5) * (audio.dna.lead === i ? 1.6 : 1), 0, 0.9), now, 0.2);
+    });
+    audio.synthBus.gain.setTargetAtTime(
+      clamp((0.8 + D('amp') * 0.5) * sect.voices * (mix.voices || 1), 0.05, 1.6), now, 0.15);
+
+    // sub oscillator: clean weight two octaves under the root
+    audio.subOsc.frequency.setTargetAtTime(Math.max(24, root * 0.25), now, 0.3);
+    audio.subGain.gain.setTargetAtTime(SS().sub * 0.2 * P.volume, now, 0.4);
+
+    // drum machine level: knob × scape mix
+    audio.drumBus.gain.setTargetAtTime(P.drums * (SS().drumMix || 0.6) * 0.85 * sect.drums * (mix.drums || 1), now, 0.2);
+
+    // scape sets the drone's presence
+    audio.droneGain.gain.setTargetAtTime(SS().drone * sect.pads * (mix.pads || 1), now, 0.4);
+
+    // speed → breathing rate of the drone
+    audio.lfo.frequency.setTargetAtTime(0.05 + P.speed * 0.18, now, 0.3);
+
+    // pointer y → cutoff sweep; idle base from the scape; chaos adds a wander
+    let cutoff = pointer.amt > 0.02
+      ? 180 * Math.pow(2, 4.2 * (1 - pointer.y / H))
+      : SS().cutoff;
+    cutoff *= Math.pow(2, noise2(tGlobal * 0.25 * (0.5 + P.speed), 7.7) * P.chaos * 0.9);
+    // sample & hold: clocked stepped-random jumps on the filter (modular classic)
+    if (now >= audio.shNext) {
+      audio.shVal = Math.random() * 2 - 1;
+      audio.shNext = now + Math.max(0.05, 0.28 / (0.3 + P.speed));
+    }
+    cutoff *= Math.pow(2, audio.shVal * P.snh * 2.2);
+    cutoff *= Math.pow(2, mic.level * P.micreact * 1.2);   // your voice opens the filter
+    audio.filter.frequency.setTargetAtTime(Math.min(Math.max(cutoff, 120), 12000), now, 0.12);
+
+    // drive: scape baseline; hold-to-repel swells it further
+    const drv = 0.7 * SS().drive;
+    audio.driveGain.gain.setTargetAtTime(pointer.repel ? Math.min(4.5, drv * 3.5) : drv, now, 0.15);
+
+    // chaos → noise bed, scaled by the scape (a bit more when repelling)
+    audio.noiseGain.gain.setTargetAtTime(
+      P.chaos * 0.1 * SS().noise + (pointer.repel ? 0.06 : 0), now, 0.3);
+
+    audio.master.gain.setTargetAtTime(P.volume * 0.8, now, 0.1);
+    audio.wet.gain.setTargetAtTime(
+      clamp((0.15 + P.fade * 0.55) * SS().wetMul * (audio.dna.wetMul || 1) * audio.verbMod, 0, 0.95), now, 0.3);
+  }
+
+  // bitcrush curve regen (keyed so it only rebuilds on change)
+  const ck = Math.round(P.crush * 50);
+  if (ck !== audio.crushKey) {
+    audio.crusher.curve = makeCrushCurve(P.crush);
+    audio.crushKey = ck;
+  }
+
+  // persistence → reverb tail length (regen impulse, debounced)
+  audio.fadeTimer += dt;
+  if (Math.abs(P.fade - audio.lastFade) > 0.04 && audio.fadeTimer > 0.6) {
+    audio.convolver.buffer = makeImpulse(ctx, 0.4 + P.fade * 4.5);
+    audio.lastFade = P.fade; audio.fadeTimer = 0;
+  }
+
+  // ---- sequencer clock: three polymetric tracks on one 16th grid ----
+  if (P.density > 0.005) {
+    if (!seq.tracks) genSequence();
+    const st = SS().synth;
+    const stepLen = (0.5 / (0.35 + P.speed * 0.65)) * st.tempo * (audio.dna.tempoMul || 1) / 4 / audio.rateMod;
+    if (seq.next < now) seq.next = now + 0.05;
+    while (seq.next < now + 0.18) {
+      const t = seq.next;
+      const [t0, t1] = seq.tracks;
+      playStep(t0.steps[t0.pos % t0.len], t, stepLen, 0);
+      playStep(t1.steps[t1.pos % t1.len], t, stepLen, 1);
+      playDrums(seq.gpos % 16, t, stepLen);
+      playBass(seq.gpos % 16, t, stepLen);
+      seq.tracks.forEach(tr => tr.pos++);
+      seq.gpos++;
+      let sl = stepLen;
+      let swg = audio.dna.swing !== undefined ? audio.dna.swing : st.swing;
+      swg = Math.min(0.7, swg + P.shuffle * 0.6);
+      if (swg > 0) sl *= seq.gpos % 2 ? 1 + swg * 0.4 : 1 - swg * 0.4;
+      seq.next += Math.max(0.04, sl);
+      if (seq.gpos % 16 === 0 && Math.random() < 0.5) mutateSeq();   // evolve each bar
+    }
+  }
+
+  // ---- grain cloud: scattered micro-notes around the chord ----
+  const texAmt = P.texture * (audio.dna.tex || SS().tex)[0] * (audio.dna.mix ? audio.dna.mix.tex : 1);
+  if (texAmt > 0.02) {
+    if (audio.nextGrain < now) audio.nextGrain = now;
+    while (audio.nextGrain < now + 0.12) {
+      spawnGrain(audio.nextGrain);
+      audio.nextGrain += 0.04 + Math.random() * 0.5 / texAmt;
+    }
+  }
+}
+
+async function toggleSound() {
+  if (!audio.ctx) initAudio();
+  audio.on = !audio.on;
+  if (audio.on) await audio.ctx.resume(); else await audio.ctx.suspend();
+  document.getElementById('btn-sound').textContent = 'SOUND: ' + (audio.on ? 'ON' : 'OFF');
+}
+
+/* ---------- auto-drift: the machine flies itself ----------
+   Each parameter wanders its own noise2 trajectory at its own tempo —
+   discrete params (symmetry, complexity) step rarely; continuous ones flow.
+   Writes go through the real sliders, so the panel visibly plays itself. */
+const DRIFT_SPECS = [   // [param, rate, min, max, quantize]
+  ['speed',   0.021, 0.2,  2.2, 0],
+  ['chaos',   0.017, 0.05, 0.95, 0],
+  ['complex', 0.008, 1,    8,   1],
+  ['sym',     0.006, 1,    12,  1],
+  ['scale',   0.013, 0.35, 1.2, 0],
+  ['size',    0.019, 0.8,  5,   0],
+  ['spread',  0.012, 40,   330, 1],
+  ['fade',    0.009, 0.62, 0.97, 0],
+  ['fm',      0.015, 0,    1,   0],
+  ['feedzoom', 0.010, -0.45, 0.5, 0],
+  ['feedrot',  0.012, -0.6,  0.6, 0],
+  ['grain',    0.020, 0,     0.5, 0],
+  ['bgtint',   0.007, 0,     0.5, 0],
+  ['fold',     0.014, 0,     1,   0],
+  ['glide',    0.010, 0,     0.8, 0],
+  ['texture',  0.013, 0,     0.8, 0],
+  ['mixb',     0.008, 0,     0.6, 0],
+  ['scaleb',   0.011, 0.4,   1.4, 0],
+];
+let driftTimer = 0, driftT = Math.random() * 1000;
+function driftTick(dt) {
+  driftT += dt; driftTimer += dt;
+  if (driftTimer < 0.25) return;
+  driftTimer = 0;
+  const mul = 0.25 + P.driftrate * 2.2;
+  DRIFT_SPECS.forEach((sp, k) => {
+    const [id, rate, min, max, q] = sp;
+    let n = noise2(driftT * rate * mul, k * 57.31 + 11.7) * 0.714 + 0.5;
+    n = Math.max(0, Math.min(1, n));
+    let v = min + n * (max - min);
+    if (q) v = Math.round(v);
+    const el = document.getElementById('p-' + id);
+    el.value = v;
+    el.dispatchEvent(new Event('input'));
+  });
+}
+
+/* ---------- microphone: talk to the noise ----------
+   Analysis only — the mic is never routed to the speakers, so no feedback.
+   Loudness warps time and swells the geometry; transients fire shockwave
+   ripples from the center; spectral brightness steers the choir's vowels. */
+const mic = { on: false, ctx: null, analyser: null, stream: null, data: null,
+              level: 0, slow: 0, low: 0, midB: 0, high: 0, vow: 2, lastRip: 0 };
+async function toggleMic() {
+  const btn = document.getElementById('btn-mic');
+  if (mic.on) {
+    mic.on = false;
+    if (mic.stream) mic.stream.getTracks().forEach(t => t.stop());
+    if (mic.ctx) mic.ctx.close();
+    mic.ctx = null; mic.analyser = null; mic.level = 0;
+    btn.textContent = 'MIC: OFF';
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    const c = new (window.AudioContext || window.webkitAudioContext)();
+    const src = c.createMediaStreamSource(stream);
+    const an = c.createAnalyser(); an.fftSize = 1024; an.smoothingTimeConstant = 0.5;
+    src.connect(an);                       // analysis only — never to output
+    Object.assign(mic, { on: true, ctx: c, analyser: an, stream,
+                         data: new Uint8Array(an.frequencyBinCount) });
+    btn.textContent = 'MIC: ON';
+  } catch (err) {
+    btn.textContent = 'MIC: DENIED';
+    setTimeout(() => { btn.textContent = 'MIC: OFF'; }, 1600);
+  }
+}
+function micUpdate(dt) {
+  if (!mic.on || !mic.analyser) return;
+  mic.analyser.getByteFrequencyData(mic.data);
+  const binHz = mic.ctx.sampleRate / mic.analyser.fftSize;
+  const band = (f0, f1) => {
+    const a = Math.max(0, (f0 / binHz) | 0), b = Math.min(mic.data.length - 1, (f1 / binHz) | 0);
+    let s = 0; for (let i = a; i <= b; i++) s += mic.data[i];
+    return s / (b - a + 1) / 255;
+  };
+  const sens = 0.4 + P.micsens * 2.2;
+  mic.low = band(80, 500) * sens;
+  mic.midB = band(500, 1800) * sens;
+  mic.high = band(1800, 4500) * sens;
+  const lvl = Math.min(1, (mic.low + mic.midB + mic.high) / 2.2);
+  mic.level += (lvl - mic.level) * Math.min(1, dt * 12);   // fast follower
+  mic.slow += (lvl - mic.slow) * Math.min(1, dt * 1.2);    // slow baseline
+  // transient (a word, a clap) → shockwave ripple from the center
+  if (mic.level - mic.slow > 0.13 && tGlobal - mic.lastRip > 0.25) {
+    ripples.push({ x: W / 2, y: H / 2, t0: tGlobal });
+    if (ripples.length > 6) ripples.shift();
+    mic.lastRip = tGlobal;
+  }
+  // vowel estimate: brightness → position along the dark→bright vowel path
+  const bright = mic.high / (mic.low + mic.high + 1e-4);
+  mic.vow = Math.max(0, Math.min(3.99, bright * 4.6 - 0.2));
+}
+const VSEQ = [4, 3, 0, 1, 2];   // VOWELS ordered dark→bright: oo, oh, ah, eh, ee
+
+/* ---------- explorer: measuring "interesting" ----------
+   The canvas is sampled into a 64×64 analysis buffer. From its pixels:
+   - coverage (lit fraction)  — humped: empty and blown-out both score low
+   - color spread (RGB std)   — monochrome scores low
+   - edges (spatial gradient) — structure beats uniform wash
+   - motion (frame delta)     — static scores low
+   - clip penalty             — white-out is punished hard
+   SEEK hill-climbs this score: evaluate, keep the best, mutate from it
+   (weighted by PROBE's measured per-parameter sensitivity), with occasional
+   wild jumps so it never gets stuck in one valley. */
+const anaCanvas = document.createElement('canvas');
+anaCanvas.width = 64; anaCanvas.height = 64;
+const anaCtx = anaCanvas.getContext('2d', { willReadFrequently: true });
+const metrics = { score: 0, cov: 0, motion: 0, edges: 0, colorStd: 0, clip: 0, prev: null, lumBuf: null };
+
+function measureFrame() {
+  anaCtx.drawImage(canvas, 0, 0, 64, 64);
+  const img = anaCtx.getImageData(0, 0, 64, 64).data;
+  const n = 4096;
+  const lum = metrics.lumBuf || (metrics.lumBuf = new Float32Array(n));
+  let lit = 0, clip = 0, sr = 0, sg = 0, sb = 0, sr2 = 0, sg2 = 0, sb2 = 0;
+  for (let i = 0; i < n; i++) {
+    const r = img[i * 4], g = img[i * 4 + 1], b = img[i * 4 + 2];
+    const l = r * 0.3 + g * 0.59 + b * 0.11;
+    lum[i] = l;
+    if (l > 24) lit++;
+    if (l > 235) clip++;
+    sr += r; sg += g; sb += b; sr2 += r * r; sg2 += g * g; sb2 += b * b;
+  }
+  let edges = 0;
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 63; x++) {
+    const i = y * 64 + x; edges += Math.abs(lum[i] - lum[i + 1]);
+  }
+  for (let i = 0; i < n - 64; i++) edges += Math.abs(lum[i] - lum[i + 64]);
+  edges /= n * 2 * 255;
+  let motion = 0;
+  if (metrics.prev) {
+    let s = 0; for (let i = 0; i < n; i++) s += Math.abs(lum[i] - metrics.prev[i]);
+    motion = s / (n * 255);
+  }
+  if (!metrics.prev) metrics.prev = new Float32Array(n);
+  metrics.prev.set(lum);
+  const cov = lit / n, cl = clip / n;
+  const std = (Math.sqrt(Math.max(0, sr2 / n - (sr / n) ** 2))
+             + Math.sqrt(Math.max(0, sg2 / n - (sg / n) ** 2))
+             + Math.sqrt(Math.max(0, sb2 / n - (sb / n) ** 2))) / (3 * 128);
+  const hump = Math.exp(-Math.pow((cov - 0.3) / 0.24, 2));
+  const raw = (hump * 0.3
+             + Math.min(1, std * 1.6) * 0.2
+             + Math.min(1, motion * 9) * 0.25
+             + Math.min(1, edges * 8) * 0.25)
+            * Math.max(0, 1 - cl * 4);
+  Object.assign(metrics, { cov, clip: cl, colorStd: std, motion, edges });
+  metrics.score += (raw * 100 - metrics.score) * 0.25;
+}
+
+// visual parameters only: these are what the score can actually see
+const PARAM_RANGES = {
+  count: [20, 600, 10], speed: [0, 3, 0], chaos: [0, 1, 0], complex: [1, 8, 1],
+  sym: [1, 12, 1], scale: [0.2, 1.4, 0], size: [0.5, 8, 0], hue: [0, 360, 1],
+  spread: [0, 360, 1], drift: [0, 60, 1], fade: [0, 0.98, 0],
+  feedzoom: [-1, 1, 0], feedrot: [-1, 1, 0], bgtint: [0, 1, 0], grain: [0, 1, 0],
+  mixb: [0, 0.7, 0], scaleb: [0.3, 1.6, 0], hueb: [0, 180, 1],
+};
+const sensW = {};   // per-parameter sensitivity weights, filled by PROBE
+
+function setParam(k, v) {
+  const el = document.getElementById('p-' + k);
+  el.value = v;
+  el.dispatchEvent(new Event('input'));
+}
+
+function mutateParams() {
+  const keys = Object.keys(PARAM_RANGES);
+  const w = keys.map(k => sensW[k] || 1);
+  const picks = 2 + ((Math.random() * 3) | 0);
+  for (let i = 0; i < picks; i++) {
+    const tot = w.reduce((a, b) => a + b, 0);
+    let r = Math.random() * tot, idx = 0;
+    while (r > w[idx]) { r -= w[idx]; idx++; }
+    const k = keys[idx];
+    const [mn, mx, q] = PARAM_RANGES[k];
+    let v = P[k] + (Math.random() * 2 - 1) * (mx - mn) * 0.2;
+    v = Math.max(mn, Math.min(mx, v));
+    if (q) v = Math.round(v / q) * q;
+    setParam(k, q ? v : v.toFixed(3));
+  }
+  if (Math.random() < 0.18) {           // occasionally flip a discrete choice
+    const sels = [
+      ['p-mode', ['orbit', 'flow', 'harmono', 'attractor', 'swarm', 'rose', 'phyllo', 'lattice', 'sphere3d', 'torus3d', 'cube3d']],
+      ['p-modeb', ['off', 'orbit', 'flow', 'harmono', 'attractor', 'swarm', 'rose', 'phyllo', 'lattice', 'sphere3d', 'torus3d', 'cube3d']],
+      ['p-element', ['dots', 'streaks', 'poly', 'web']],
+      ['p-elemb', ['dots', 'streaks', 'poly', 'web']],
+      ['p-blend', ['glow', 'paint', 'xray', 'diff']],
+      ['p-palette', Object.keys(PALETTES)],
+    ];
+    const [id, opts] = sels[(Math.random() * sels.length) | 0];
+    const el = document.getElementById(id);
+    el.value = opts[(Math.random() * opts.length) | 0];
+    el.dispatchEvent(new Event('change'));
+  }
+}
+
+const seek = { on: false, t: 0, best: null, bestScore: -1, evalTime: 3.2, sinceJump: 0 };
+function toggleSeek() {
+  if (probe.on) return;
+  seek.on = !seek.on;
+  document.getElementById('btn-seek').textContent = seek.on ? 'SEEK: ON' : 'SEEK';
+  if (seek.on) { seek.best = null; seek.bestScore = metrics.score; seek.t = 0; seek.sinceJump = 0; }
+}
+function seekTick(dt) {
+  seek.t += dt;
+  if (seek.t < seek.evalTime) return;
+  seek.t = 0;
+  const s = metrics.score;
+  if (s >= seek.bestScore * 0.98) {     // accept improvements and near-sideways moves
+    if (s > seek.bestScore) { seek.bestScore = s; seek.best = snapshot(); }
+  } else if (seek.best) {
+    applySnapshot(seek.best);           // revert a failed experiment
+  }
+  seek.sinceJump++;
+  if (seek.sinceJump > 8 || !seek.best) { randomizeParams(); seek.sinceJump = 0; }
+  else mutateParams();
+}
+
+const probe = { on: false, list: [], idx: 0, phase: '', t: 0, acc: null, nAcc: 0,
+                baseVec: null, savedVal: 0, results: {}, saved: null };
+function startProbe() {
+  if (probe.on) return;
+  if (seek.on) toggleSeek();
+  Object.assign(probe, { on: true, list: Object.keys(PARAM_RANGES), idx: 0,
+                         phase: 'settleB', t: 0, results: {}, saved: snapshot() });
+  document.getElementById('btn-probe').textContent = 'PROBING…';
+}
+function probeVec() { return [metrics.cov * 2, metrics.colorStd * 2, metrics.motion * 8, metrics.edges * 8]; }
+function probeTick(dt) {
+  probe.t += dt;
+  const k = probe.list[probe.idx];
+  const out = document.getElementById('probe-out');
+  if (probe.phase === 'settleB' && probe.t > 0.35) {
+    probe.phase = 'base'; probe.t = 0; probe.acc = [0, 0, 0, 0]; probe.nAcc = 0;
+    out.textContent = `probing ${k}… ${probe.idx + 1}/${probe.list.length}`;
+  } else if (probe.phase === 'base') {
+    probeVec().forEach((v, i) => probe.acc[i] += v); probe.nAcc++;
+    if (probe.t > 0.9) {
+      probe.baseVec = probe.acc.map(v => v / probe.nAcc);
+      // perturb: shift by 30% of range (wrapping at the edges)
+      const [mn, mx, q] = PARAM_RANGES[k];
+      probe.savedVal = P[k];
+      let v = P[k] + (mx - mn) * 0.3 * (P[k] > (mn + mx) / 2 ? -1 : 1);
+      if (q) v = Math.round(v / q) * q;
+      setParam(k, v);
+      probe.phase = 'settleP'; probe.t = 0;
+    }
+  } else if (probe.phase === 'settleP' && probe.t > 0.4) {
+    probe.phase = 'pert'; probe.t = 0; probe.acc = [0, 0, 0, 0]; probe.nAcc = 0;
+  } else if (probe.phase === 'pert') {
+    probeVec().forEach((v, i) => probe.acc[i] += v); probe.nAcc++;
+    if (probe.t > 0.9) {
+      const pv = probe.acc.map(v => v / probe.nAcc);
+      probe.results[k] = Math.sqrt(pv.reduce((s, v, i) => s + (v - probe.baseVec[i]) ** 2, 0));
+      setParam(k, probe.savedVal);      // restore
+      probe.idx++; probe.phase = 'settleB'; probe.t = 0;
+      if (probe.idx >= probe.list.length) finishProbe();
+    }
+  }
+}
+function finishProbe() {
+  probe.on = false;
+  document.getElementById('btn-probe').textContent = 'PROBE';
+  applySnapshot(probe.saved);
+  const entries = Object.entries(probe.results).sort((a, b) => b[1] - a[1]);
+  const max = entries[0][1] || 1e-6, min = entries[entries.length - 1][1];
+  entries.forEach(([k, d]) => { sensW[k] = 0.3 + 1.7 * (d - min) / (max - min + 1e-6); });
+  const out = document.getElementById('probe-out');
+  out.textContent = '';
+  entries.slice(0, 6).forEach(([k, d]) => {
+    const row = document.createElement('div');
+    row.textContent = `${'▮'.repeat(Math.max(1, Math.round(d / max * 8)))} ${k}`;
+    out.appendChild(row);
+  });
+  const note = document.createElement('div');
+  note.textContent = '↑ most visually potent · SEEK now weights these';
+  out.appendChild(note);
+}
+
+/* ---------- recording: one click in, one click out ----------
+   REC captures the canvas at 60fps plus (if sound is on) the exact master
+   output post-compressor, muxed to .webm and auto-downloaded on stop.
+   The button becomes a red elapsed-time counter while rolling.
+   SNAP saves the current frame as a PNG. */
+const rec = { active: false, recorder: null, chunks: [], t0: 0, timer: null };
+function toggleRec() {
+  const btn = document.getElementById('btn-rec');
+  if (rec.active) { rec.recorder.stop(); return; }
+  let stream;
+  try { stream = canvas.captureStream(60); }
+  catch (e) { btn.textContent = 'REC N/A'; setTimeout(() => { btn.textContent = '\u25CF REC'; }, 1500); return; }
+  if (audio.ctx && audio.on) {
+    if (!audio.recDest) {
+      audio.recDest = audio.ctx.createMediaStreamDestination();
+      audio.comp.connect(audio.recDest);           // tap post-compressor: what you hear
+    }
+    audio.recDest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+  }
+  const mime = window.MediaRecorder && MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
+    ? 'video/webm;codecs=vp9,opus' : 'video/webm';
+  try { rec.recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 8000000 }); }
+  catch (e) { btn.textContent = 'REC N/A'; setTimeout(() => { btn.textContent = '\u25CF REC'; }, 1500); return; }
+  rec.chunks = [];
+  rec.recorder.ondataavailable = e => { if (e.data.size) rec.chunks.push(e.data); };
+  rec.recorder.onstop = () => {
+    const blob = new Blob(rec.chunks, { type: 'video/webm' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `trip-machine-${seed.toString(16).padStart(8, '0')}.webm`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    rec.active = false;
+    clearInterval(rec.timer);
+    btn.textContent = '\u25CF REC';
+    btn.classList.remove('recording');
+  };
+  rec.recorder.start(1000);
+  rec.active = true; rec.t0 = performance.now();
+  btn.classList.add('recording');
+  rec.timer = setInterval(() => {
+    const s = ((performance.now() - rec.t0) / 1000) | 0;
+    btn.textContent = `\u25A0 ${(s / 60) | 0}:${String(s % 60).padStart(2, '0')}`;
+  }, 500);
+}
+function snapPng() {
+  canvas.toBlob(b => {
+    if (!b) return;
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(b);
+    a.download = `trip-machine-${seed.toString(16).padStart(8, '0')}.png`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  }, 'image/png');
+}
+
+/* ---------- render ---------- */
+let paused = false, last = performance.now(), tGlobal = 0, frameCount = 0;
+
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  micUpdate(dt);                   // listen first — audio + visuals both react
+  if (morph.on) morphTick(dt);     // library setlist takes the controls
+  else if (P.autodrift) driftTick(dt);  // autopilot keeps flying even when visuals pause
+  if (audio.on) audioUpdate(dt);   // sound keeps breathing even when visuals pause
+  if (paused) return;
+  tGlobal += dt * (1 + mic.level * P.micreact * 1.2);   // your voice warps time
+
+  const hueNow = P.hue + tGlobal * P.drift;
+
+  // video feedback: re-project the last frame through zoom/spin before fading —
+  // tunnels, spirals, and infinite corridors from two small numbers
+  if (P.feedzoom !== 0 || P.feedrot !== 0) {
+    bufCtx.setTransform(1, 0, 0, 1, 0, 0);
+    bufCtx.clearRect(0, 0, bufCanvas.width, bufCanvas.height);
+    bufCtx.drawImage(canvas, 0, 0);
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate(P.feedrot * 0.02);
+    const z = 1 + P.feedzoom * 0.03;
+    ctx.scale(z, z);
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.drawImage(bufCanvas, -canvas.width / 2, -canvas.height / 2);
+    ctx.restore();
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  }
+
+  // fade — persistence controls trail length; bg tint colors the negative space
+  ctx.globalCompositeOperation = 'source-over';
+  const fadeA = (1 - P.fade).toFixed(3);
+  ctx.fillStyle = P.bgtint > 0.01
+    ? `hsla(${((hueNow + 180) % 360).toFixed(0)},55%,${(P.bgtint * 9).toFixed(1)}%,${fadeA})`
+    : `rgba(0,0,0,${fadeA})`;
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.globalCompositeOperation = BLENDS[P.blend] || 'lighter';
+  const cx = W / 2, cy = H / 2;
+  const S = Math.min(W, H) * 0.5 * P.scale;
+  const folds = P.sym;
+
+  // engine-level per-frame state
+  if (P.mode === 'attractor' || (P.modeb === 'attractor' && P.mixb > 0.02)) {
+    const mt = tGlobal * 0.028 * (0.3 + P.speed);   // the attractor itself breathes
+    atA =  1.7 + 1.5 * Math.sin(mt * 1.13 + seedPh)       + P.complex * 0.11;
+    atB = -1.8 + 1.4 * Math.sin(mt * 0.79 + seedPh * 2.1) - P.complex * 0.07;
+    atC =  1.5 + 1.6 * Math.sin(mt * 0.61 + seedPh * 3.3) + P.chaos * 0.5;
+    atD = -1.9 + 1.3 * Math.sin(mt * 0.91 + seedPh * 1.7);
+  }
+
+  // pointer field: ease influence, precompute gaussian + sign
+  const target = pointer.active && P.force > 0 ? 1 : 0;
+  pointer.amt += (target - pointer.amt) * Math.min(1, dt * 6);
+  const mAmt = pointer.amt, mX = pointer.x, mY = pointer.y;
+  const sigma = P.radius * Math.min(W, H);
+  const sig2 = 2 * sigma * sigma;
+  const mSign = pointer.repel ? -1 : 1;
+  const warpOn = mAmt > 0.002;
+
+  function warpPt(sx, sy) {
+    let fall = 0;
+    if (warpOn) {
+      const dx = mX - sx, dy = mY - sy;
+      fall = Math.exp(-(dx * dx + dy * dy) / sig2);
+      if (P.pmode === 'vortex') {          // rotational warp around the cursor
+        const ang = mAmt * P.force * fall * mSign * 2.4;
+        const ca = Math.cos(ang), sa = Math.sin(ang);
+        const ox = sx - mX, oy = sy - mY;
+        sx = mX + ox * ca - oy * sa;
+        sy = mY + ox * sa + oy * ca;
+      } else if (P.pmode === 'ripple') {   // standing wave radiating from the cursor
+        const d = Math.sqrt(dx * dx + dy * dy) + 1e-4;
+        const w = Math.sin(d * 0.045 - tGlobal * 6) * fall * P.force * 16 * mAmt * mSign;
+        sx -= (dx / d) * w; sy -= (dy / d) * w;
+      } else {                             // lens: gravity attract / hold repels
+        const g = mAmt * P.force * 0.9 * fall * mSign;
+        sx += dx * g; sy += dy * g;
+      }
+    }
+    // click wavefronts persist after the tap and expand outward
+    for (let ri = 0; ri < ripples.length; ri++) {
+      const rp = ripples[ri];
+      const age = tGlobal - rp.t0;
+      const dx = sx - rp.x, dy = sy - rp.y;
+      const d = Math.sqrt(dx * dx + dy * dy) + 1e-4;
+      const band = Math.exp(-Math.pow(d - age * 380, 2) / 9800);
+      const amp = P.force * 46 * (1 - age / 2.5) * band;
+      sx += (dx / d) * amp; sy += (dy / d) * amp;
+    }
+    return [sx, sy, fall];
+  }
+
+  function renderElem(el, x1, y1, x2, y2, r, rot, prev, f) {
+    if (P.grain > 0.005) {              // stochastic shimmer on every point
+      const gj = P.grain * 14;
+      x1 += (Math.random() - 0.5) * gj; y1 += (Math.random() - 0.5) * gj;
+      x2 += (Math.random() - 0.5) * gj; y2 += (Math.random() - 0.5) * gj;
+    }
+    const [ax, ay, fa] = warpPt(x1, y1);
+    const rr = r * (1 + fa * mAmt * 0.6);            // slight swell near the cursor
+    if (el === 'streaks') {                          // comet segment: prev → now
+      const [bx, by] = warpPt(x2, y2);
+      ctx.lineWidth = rr; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(ax, ay); ctx.stroke();
+    } else if (el === 'poly') {                      // spinning n-gon, n from complexity
+      const n = Math.max(3, P.complex + 2), R = rr * 2.4;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      for (let k = 0; k <= n; k++) {
+        const aa = rot + (k / n) * 6.2832;
+        const vx = ax + Math.cos(aa) * R, vy = ay + Math.sin(aa) * R;
+        k ? ctx.lineTo(vx, vy) : ctx.moveTo(vx, vy);
+      }
+      ctx.stroke();
+    } else if (el === 'web') {                       // constellation: node + thread
+      ctx.beginPath(); ctx.arc(ax, ay, Math.max(0.8, rr * 0.5), 0, 6.2832); ctx.fill();
+      const p = prev[f];
+      if (p) {
+        ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(ax, ay); ctx.stroke();
+      }
+      prev[f] = [ax, ay];
+    } else {                                         // dots
+      ctx.beginPath(); ctx.arc(ax, ay, rr, 0, 6.2832); ctx.fill();
+    }
+  }
+
+  for (let ri = ripples.length - 1; ri >= 0; ri--) {
+    if (tGlobal - ripples[ri].t0 > 2.5) ripples.splice(ri, 1);
+  }
+
+  // one layer = one engine + one element over a slice of the agent pool
+  function drawAgents(mode, element, i0, i1, Sl, hueShift) {
+    const ln = i1 - i0;
+    if (ln < 1) return;
+    if (mode === 'swarm') {             // flock centroid for this layer only
+      let sx = 0, sy = 0;
+      for (let i = i0; i < i1; i++) { sx += agents[i].x; sy += agents[i].y; }
+      swarmCX = sx / ln; swarmCY = sy / ln;
+    }
+    const webPrevA = new Array(folds).fill(null);
+    const webPrevB = new Array(folds).fill(null);
+    const wantPrev = element === 'streaks';
+    for (let i = i0; i < i1; i++) {
+      const a = agents[i];
+      const li = i - i0;
+      let pt, pt2 = null;
+      if (mode === 'orbit') {
+        pt = orbitPoint(a, tGlobal);
+        if (wantPrev) pt2 = orbitPoint(a, tGlobal - 0.07);
+      } else if (mode === 'harmono') {
+        pt = harmonoPoint(a, tGlobal);
+        if (wantPrev) pt2 = harmonoPoint(a, tGlobal - 0.07);
+      } else if (mode === 'attractor') {
+        pt = attractorStep(a);
+        if (wantPrev) pt2 = [a.pux, a.puy];
+      } else if (mode === 'swarm') {
+        pt = swarmStep(a, tGlobal, dt, i0, ln);
+        if (wantPrev) pt2 = [a.pux, a.puy];
+      } else if (mode === 'rose') {
+        pt = rosePoint(a, li, tGlobal);
+        if (wantPrev) pt2 = rosePoint(a, li, tGlobal - 0.07);
+      } else if (mode === 'phyllo') {
+        pt = phylloPoint(a, li, ln, tGlobal);
+        if (wantPrev) pt2 = phylloPoint(a, li, ln, tGlobal - 0.07);
+      } else if (mode === 'lattice') {
+        pt = latticePoint(a, li, ln, tGlobal);
+        if (wantPrev) pt2 = latticePoint(a, li, ln, tGlobal - 0.07);
+      } else if (mode === 'sphere3d') {
+        pt = sphere3d(a, li, ln, tGlobal);
+        if (wantPrev) pt2 = sphere3d(a, li, ln, tGlobal - 0.07);
+      } else if (mode === 'torus3d') {
+        pt = torus3d(a, li, ln, tGlobal);
+        if (wantPrev) pt2 = torus3d(a, li, ln, tGlobal - 0.07);
+      } else if (mode === 'cube3d') {
+        pt = cube3d(a, li, ln, tGlobal);
+        if (wantPrev) pt2 = cube3d(a, li, ln, tGlobal - 0.07);
+      } else {
+        pt = flowStep(a, tGlobal, dt);
+        if (wantPrev) pt2 = [a.pux, a.puy];
+      }
+      a.ux = pt[0]; a.uy = pt[1];
+      const dz = pt.length > 2 ? pt[2] : 1;          // 3D depth → size + opacity
+
+      const wob = Math.sin(tGlobal * 0.7 + a.cOff * 6.28);
+      let hue, sat, lum;
+      const pal = PALETTES[P.palette];
+      if (pal) {           // quantized to curated anchors, drift walks the set
+        const pos = a.cOff * (P.spread / 360) * pal.length + ((hueNow + hueShift) / 360) * pal.length;
+        const A = pal[(((pos % pal.length) + pal.length) % pal.length) | 0];
+        hue = A[0] + wob * 6;
+        sat = A[1];
+        lum = Math.min(92, A[2] * (0.8 + 0.25 * wob) + mic.level * P.micreact * 16);
+      } else {             // spectrum: the original full-HSL engine
+        hue = (hueNow + hueShift + a.cOff * P.spread) % 360;
+        sat = 95;
+        lum = Math.min(92, 55 + 20 * wob + mic.level * P.micreact * 16);
+      }
+      const aF = Math.min(1, 0.3 + 0.7 * dz);        // far points fade — atmospheric depth
+      ctx.fillStyle = `hsla(${hue.toFixed(1)},${sat}%,${lum.toFixed(0)}%,${(0.8 * aF).toFixed(2)})`;
+      ctx.strokeStyle = `hsla(${hue.toFixed(1)},${sat}%,${lum.toFixed(0)}%,${((element === 'web' ? 0.3 : 0.75) * aF).toFixed(2)})`;
+      const r = P.size * (0.6 + a.cOff * 0.8) * (1 + mic.level * P.micreact * 0.7) * dz;
+      const px = pt[0] * Sl, py = pt[1] * Sl;
+      const qx = pt2 ? pt2[0] * Sl : px, qy = pt2 ? pt2[1] * Sl : py;
+      const rot = a.phase + tGlobal * a.spin * (0.4 + P.speed * 0.4);
+
+      // kaleidoscopic replication: rotate + mirror each fold
+      for (let f = 0; f < folds; f++) {
+        const th = (Math.PI * 2 * f) / folds;
+        const c = Math.cos(th), s = Math.sin(th);
+        renderElem(element, cx + px * c - py * s, cy + px * s + py * c,
+                   cx + qx * c - qy * s, cy + qx * s + qy * c, r, rot, webPrevA, f);
+        if (folds > 1) { // mirror arm for full kaleidoscope feel
+          renderElem(element, cx + px * c - py * s, cy - (px * s + py * c),
+                     cx + qx * c - qy * s, cy - (qx * s + qy * c), r, -rot, webPrevB, f);
+        }
+      }
+    }
+  }
+
+  // layer split: A and B divide the agent pool, each with its own engine + element
+  const useB = P.modeb !== 'off' && P.mixb > 0.02;
+  const countA = useB ? Math.max(4, Math.round(P.count * (1 - P.mixb))) : P.count;
+  drawAgents(P.mode, P.element, 0, countA, S, 0);
+  if (useB) drawAgents(P.modeb, P.elemb, countA, P.count, S * P.scaleb, P.hueb);
+
+  // explorer heartbeat: score the frame, then let seek/probe act on it
+  frameCount++;
+  if (frameCount % ((probe.on || seek.on) ? 6 : 12) === 0) measureFrame();
+  if (probe.on) probeTick(dt);
+  else if (seek.on) seekTick(dt);
+  if (frameCount % 24 === 0) {
+    document.getElementById('score-now').textContent = metrics.score.toFixed(0);
+    if (seek.bestScore > 0) document.getElementById('score-best').textContent = seek.bestScore.toFixed(0);
+  }
+}
+
+/* ---------- UI wiring ---------- */
+const fmt = {
+  count: v => v, speed: v => v.toFixed(2) + '×', chaos: v => v.toFixed(2),
+  complex: v => v, sym: v => v + '·fold', scale: v => v.toFixed(2),
+  size: v => v.toFixed(1) + 'px', hue: v => v + '°', spread: v => v + '°',
+  drift: v => v + '°', fade: v => v.toFixed(2),
+  force: v => v.toFixed(2), radius: v => v.toFixed(2),
+  volume: v => Math.round(v * 100) + '%', density: v => v.toFixed(2),
+  fm: v => v.toFixed(2), choir: v => v.toFixed(2), driftrate: v => v.toFixed(2),
+  ring: v => v.toFixed(2), crush: v => v.toFixed(2), phaser: v => v.toFixed(2),
+  trem: v => v.toFixed(2), snh: v => v.toFixed(2),
+  micsens: v => v.toFixed(2), micreact: v => v.toFixed(2),
+  feedzoom: v => v.toFixed(2), feedrot: v => v.toFixed(2),
+  bgtint: v => v.toFixed(2), grain: v => v.toFixed(2),
+  lfo1: v => (0.02 + v * 1.4).toFixed(2) + 'Hz', lfo2: v => (0.02 + v * 0.9).toFixed(2) + 'Hz',
+  fold: v => v.toFixed(2), glide: v => v.toFixed(2), texture: v => v.toFixed(2),
+  drums: v => v.toFixed(2), duck: v => v.toFixed(2), bass: v => v.toFixed(2),
+  shuffle: v => v.toFixed(2), fills: v => v.toFixed(2), ghost: v => v.toFixed(2),
+  kit: v => v.toFixed(2), arrange: v => v.toFixed(2), attack: v => v.toFixed(2), detune: v => v.toFixed(2),
+  mixb: v => Math.round(v * 100) + '%', scaleb: v => v.toFixed(2), hueb: v => v + '°',
+};
+const sliders = ['count','speed','chaos','complex','sym','scale','size','hue','spread','drift','fade','force','radius','volume','density','fm','choir','driftrate','ring','crush','phaser','trem','snh','micsens','micreact','feedzoom','feedrot','bgtint','grain','lfo1','lfo2','fold','glide','texture','drums','duck','bass','shuffle','fills','ghost','kit','arrange','attack','detune','mixb','scaleb','hueb'];
+sliders.forEach(name => {
+  const el = document.getElementById('p-' + name);
+  const out = document.getElementById('v-' + name);
+  const sync = () => { P[name] = parseFloat(el.value); out.textContent = fmt[name](P[name]); };
+  el.addEventListener('input', sync);
+  sync();
+});
+document.getElementById('p-mode').addEventListener('change', e => {
+  P.mode = e.target.value;
+  ctx.fillStyle = '#000'; ctx.fillRect(0, 0, W, H);
+});
+document.getElementById('p-wave').addEventListener('change', e => { P.wave = e.target.value; });
+document.getElementById('p-element').addEventListener('change', e => { P.element = e.target.value; });
+document.getElementById('p-modeb').addEventListener('change', e => { P.modeb = e.target.value; });
+document.getElementById('p-elemb').addEventListener('change', e => { P.elemb = e.target.value; });
+document.getElementById('p-pmode').addEventListener('change', e => { P.pmode = e.target.value; });
+document.getElementById('p-blend').addEventListener('change', e => { P.blend = e.target.value; });
+document.getElementById('btn-seek').addEventListener('click', toggleSeek);
+document.getElementById('btn-probe').addEventListener('click', startProbe);
+document.getElementById('btn-repatch').addEventListener('click', () => {
+  audio.patch = genRandomPatch();
+  renderPatch();
+});
+document.getElementById('btn-rephrase').addEventListener('click', () => genSequence());
+document.getElementById('btn-rec').addEventListener('click', toggleRec);
+document.getElementById('btn-snap').addEventListener('click', snapPng);
+document.getElementById('btn-morph').addEventListener('click', toggleMorph);
+document.getElementById('p-palette').addEventListener('change', e => { P.palette = e.target.value; });
+
+// collapsible modules: wrap each module's contents, click the label to toggle
+const OPEN_DEFAULT = ['Engine', 'Geometry', 'Explorer', 'Synth'];
+document.querySelectorAll('#rack .module').forEach(mod => {
+  const label = mod.querySelector('.module-label');
+  if (!label) return;
+  const body = document.createElement('div');
+  body.className = 'module-body';
+  while (label.nextSibling) body.appendChild(label.nextSibling);
+  mod.appendChild(body);
+  label.addEventListener('click', () => mod.classList.toggle('closed'));
+  const t = label.textContent.trim();
+  if (!OPEN_DEFAULT.some(n => t.startsWith(n))) mod.classList.add('closed');
+});
+
+function applyScape(name) {
+  P.scape = name;
+  document.getElementById('p-scape').value = name;
+  const ss = SOUNDSCAPES[name];
+  const wsel = document.getElementById('p-wave');           // scape picks a fitting drone wave
+  wsel.value = ss.waves[(Math.random() * ss.waves.length) | 0];
+  wsel.dispatchEvent(new Event('change'));
+  Object.entries(ss.fx).forEach(([k, v]) => {               // genre pedal settings ± jitter
+    const el = document.getElementById('p-' + k);
+    el.value = Math.max(0, Math.min(1, v + (Math.random() - 0.5) * 0.2)).toFixed(2);
+    el.dispatchEvent(new Event('input'));
+  });
+  const bank = SCALE_BANKS[ss.bank];                        // jump straight into its scale world
+  audio.scaleNow = bank[(Math.random() * bank.length) | 0];
+  audio.beat = 0;
+  audio.dna = {};                                           // manual pick = pure genre
+  audio.patch = ss.synth.patch.map(c => c.slice());         // load the scape's patch cables
+  if (audio.voices) audio.voices.forEach((v, i) => { v.osc.type = ss.synth.wf[i % ss.synth.wf.length]; });
+  genSequence();
+  renderPatch();
+  if (audio.ctx) {
+    audio.nextEvent = audio.ctx.currentTime + 1 + Math.random() * 3;
+    audio.nextWalk = audio.ctx.currentTime + 2;             // walk soon after the switch
+  }
+}
+document.getElementById('p-scape').addEventListener('change', e => applyScape(e.target.value));
+const driftBtn = document.getElementById('btn-drift');
+function toggleDrift() {
+  P.autodrift = !P.autodrift;
+  driftBtn.textContent = 'AUTO-DRIFT: ' + (P.autodrift ? 'ON' : 'OFF');
+}
+driftBtn.addEventListener('click', toggleDrift);
+
+function randomizeParams() {
+  if (morph.on) toggleMorph();
+  const R = Math.random;
+  const set = (name, v) => {
+    const el = document.getElementById('p-' + name);
+    el.value = v; el.dispatchEvent(new Event('input'));
+  };
+  const modes = ['orbit', 'flow', 'harmono', 'attractor', 'swarm', 'rose', 'phyllo', 'lattice', 'sphere3d', 'torus3d', 'cube3d'];
+  const m = modes[(R() * modes.length) | 0];
+  document.getElementById('p-mode').value = m;
+  document.getElementById('p-mode').dispatchEvent(new Event('change'));
+  set('count', 40 + ((R() * 46) | 0) * 10);
+  set('speed', (0.3 + R() * 1.7).toFixed(2));
+  set('chaos', R().toFixed(2));
+  set('complex', 1 + ((R() * 8) | 0));
+  set('sym', 1 + ((R() * 12) | 0));
+  set('scale', (0.4 + R() * 0.9).toFixed(2));
+  set('size', (0.8 + R() * 4).toFixed(1));
+  set('hue', (R() * 360) | 0);
+  set('spread', (30 + R() * 300) | 0);
+  set('drift', (R() * 40) | 0);
+  set('fade', (0.6 + R() * 0.38).toFixed(2));
+  set('fm', R().toFixed(2));
+  set('density', (0.2 + R() * 0.8).toFixed(2));
+  // canvas FX: sparse — usually off, occasionally cranked (that's where the freaks live)
+  set('feedzoom', R() < 0.5 ? 0 : ((R() * 2 - 1) * 0.8).toFixed(2));
+  set('feedrot', R() < 0.5 ? 0 : ((R() * 2 - 1) * 0.8).toFixed(2));
+  set('bgtint', R() < 0.6 ? 0 : R().toFixed(2));
+  set('grain', R() < 0.6 ? 0 : (R() * 0.7).toFixed(2));
+  set('texture', R() < 0.4 ? 0 : (R() * 0.8).toFixed(2));
+  set('drums', (0.2 + R() * 0.8).toFixed(2));
+  set('bass', (0.25 + R() * 0.7).toFixed(2));
+  set('duck', (0.1 + R() * 0.5).toFixed(2));
+  set('shuffle', R() < 0.5 ? 0 : (R() * 0.6).toFixed(2));
+  set('fills', R().toFixed(2));
+  set('ghost', (R() * 0.6).toFixed(2));
+  set('kit', R().toFixed(2));
+  set('arrange', R() < 0.4 ? 0 : R().toFixed(2));
+  set('attack', (R() * R()).toFixed(2));
+  set('detune', (R() * 0.7).toFixed(2));
+  const pals = Object.keys(PALETTES);
+  const psel2 = document.getElementById('p-palette');
+  psel2.value = R() < 0.35 ? 'spectrum' : pals[(R() * pals.length) | 0];
+  psel2.dispatchEvent(new Event('change'));
+  // layer B: half the time a second geometry joins the stage
+  const bmodes = ['off', 'off', 'off', 'orbit', 'flow', 'harmono', 'attractor', 'swarm', 'rose', 'phyllo', 'lattice', 'sphere3d', 'torus3d', 'cube3d'];
+  const bsel2 = document.getElementById('p-modeb');
+  bsel2.value = bmodes[(R() * bmodes.length) | 0];
+  bsel2.dispatchEvent(new Event('change'));
+  if (P.modeb !== 'off') {
+    set('mixb', (0.2 + R() * 0.5).toFixed(2));
+    set('scaleb', (0.4 + R()).toFixed(2));
+    set('hueb', (R() * 180) | 0);
+    const belems = ['dots', 'streaks', 'poly', 'web'];
+    const besel = document.getElementById('p-elemb');
+    besel.value = belems[(R() * belems.length) | 0];
+    besel.dispatchEvent(new Event('change'));
+  }
+  const blends = ['glow', 'glow', 'glow', 'paint', 'xray', 'diff'];
+  const bsel = document.getElementById('p-blend');
+  bsel.value = blends[(R() * blends.length) | 0];
+  bsel.dispatchEvent(new Event('change'));
+  const scapes = Object.keys(SOUNDSCAPES);          // roll a genre…
+  applyScape(scapes[(R() * scapes.length) | 0]);
+  rollDNA(R);                                       // …then cross-breed it
+  if (R() < 0.75) audio.patch = genRandomPatch();   // usually rewire the matrix too
+  set('lfo1', R().toFixed(2));
+  set('lfo2', R().toFixed(2));
+  set('fold', (R() * R()).toFixed(2));              // skewed gentle, sometimes savage
+  set('glide', (R() * 0.8).toFixed(2));
+  set('choir', R() < 0.4 ? 0 : (R() * 0.8).toFixed(2));
+  genSequence();                                    // regenerate under the new DNA
+  renderPatch();
+  const elems = ['dots', 'streaks', 'poly', 'web'];
+  const esel = document.getElementById('p-element');
+  esel.value = elems[(R() * elems.length) | 0];
+  esel.dispatchEvent(new Event('change'));
+  const pmodes = ['lens', 'vortex', 'ripple'];
+  const psel = document.getElementById('p-pmode');
+  psel.value = pmodes[(R() * pmodes.length) | 0];
+  psel.dispatchEvent(new Event('change'));
+  reseed();
+}
+
+document.getElementById('btn-random').addEventListener('click', randomizeParams);
+document.getElementById('btn-reseed').addEventListener('click', () => reseed());
+const pauseBtn = document.getElementById('btn-pause');
+function togglePause() { paused = !paused; pauseBtn.textContent = paused ? 'RUN' : 'PAUSE'; last = performance.now(); }
+pauseBtn.addEventListener('click', togglePause);
+
+const rack = document.getElementById('rack');
+const toggleBtn = document.getElementById('toggle-rack');
+function toggleRack() {
+  rack.classList.toggle('hidden');
+  toggleBtn.classList.toggle('show', rack.classList.contains('hidden'));
+}
+toggleBtn.addEventListener('click', toggleRack);
+
+document.getElementById('btn-sound').addEventListener('click', toggleSound);
+document.getElementById('btn-mic').addEventListener('click', toggleMic);
+
+window.addEventListener('keydown', e => {
+  if (e.target.tagName === 'SELECT' || e.target.tagName === 'INPUT') return;
+  if (e.key === 'h' || e.key === 'H') toggleRack();
+  if (e.key === 'r' || e.key === 'R') randomizeParams();
+  if (e.key === 's' || e.key === 'S') toggleSound();
+  if (e.key === 'd' || e.key === 'D') toggleDrift();
+  if (e.key === 'm' || e.key === 'M') toggleMic();
+  if (e.key === ' ') { e.preventDefault(); togglePause(); }
+});
+
+/* ---------- state library ----------
+   Snapshots capture every parameter + the seed, so a loaded state is
+   pixel-and-sound identical. Persists via localStorage when the file is
+   opened locally; falls back to session memory in sandboxed viewers —
+   EXPORT/IMPORT (JSON file) is the durable path either way. */
+const LIB_KEY = 'tripmachine.presets.v1';
+let library = [];
+function libLoad() { try { const s = localStorage.getItem(LIB_KEY); if (s) library = JSON.parse(s); } catch (e) {} }
+function libPersist() { try { localStorage.setItem(LIB_KEY, JSON.stringify(library)); } catch (e) {} }
+
+function snapshot() {
+  return { seed, params: Object.assign({}, P),
+           patch: activePatch().map(c => c.slice()),
+           dna: Object.assign({}, audio.dna) };
+}
+function applySnapshot(s) {
+  // scape first, WITHOUT dispatch — applyScape would re-randomize wave/fx
+  if (s.params.scape) {
+    P.scape = s.params.scape;
+    document.getElementById('p-scape').value = s.params.scape;
+  }
+  sliders.forEach(name => {
+    if (s.params[name] === undefined) return;
+    const el = document.getElementById('p-' + name);
+    el.value = s.params[name];
+    el.dispatchEvent(new Event('input'));
+  });
+  [['p-mode', 'mode'], ['p-wave', 'wave'], ['p-element', 'element'], ['p-pmode', 'pmode'], ['p-blend', 'blend'], ['p-modeb', 'modeb'], ['p-elemb', 'elemb'], ['p-palette', 'palette']]
+    .forEach(([id, key]) => {
+      if (s.params[key] === undefined) return;
+      const el = document.getElementById(id);
+      el.value = s.params[key];
+      el.dispatchEvent(new Event('change'));
+    });
+  if (!!s.params.autodrift !== P.autodrift) toggleDrift();
+  if (s.params.scape) {                       // restore the scale world without re-rolling
+    const bank = SCALE_BANKS[SOUNDSCAPES[P.scape].bank];
+    audio.scaleNow = bank[0];
+    audio.beat = 0;
+    const swf = SOUNDSCAPES[P.scape].synth.wf;
+    if (audio.voices) audio.voices.forEach((v, i) => { v.osc.type = swf[i % swf.length]; });
+  }
+  if (s.patch) { audio.patch = s.patch.map(c => c.slice()); renderPatch(); }
+  audio.dna = s.dna ? Object.assign({}, s.dna) : {};
+  if (audio.dna.wf && audio.voices) audio.voices.forEach((v, i) => { v.osc.type = audio.dna.wf[i]; });
+  genSequence();
+  reseed(s.seed);
+}
+
+function renderLib() {
+  const list = document.getElementById('lib-list');
+  list.textContent = '';
+  if (!library.length) {
+    const d = document.createElement('div');
+    d.id = 'lib-empty'; d.textContent = 'no saved states yet';
+    list.appendChild(d);
+    return;
+  }
+  library.forEach((entry, i) => {
+    const row = document.createElement('div'); row.className = 'lib-row';
+    const name = document.createElement('span'); name.className = 'name';
+    name.textContent = entry.name; name.title = 'load';
+    name.addEventListener('click', () => applySnapshot(entry.state));
+    const del = document.createElement('span'); del.className = 'del';
+    del.textContent = '×'; del.title = 'delete';
+    del.addEventListener('click', () => { library.splice(i, 1); libPersist(); renderLib(); });
+    row.appendChild(name); row.appendChild(del);
+    list.appendChild(row);
+  });
+}
+
+document.getElementById('btn-save').addEventListener('click', () => {
+  const hex = seed.toString(16).padStart(8, '0').slice(0, 4);
+  library.push({
+    name: `${P.scape}·${P.mode}·${P.element}·${hex}`,
+    state: snapshot(),
+  });
+  libPersist(); renderLib();
+});
+document.getElementById('btn-export').addEventListener('click', () => {
+  const blob = new Blob([JSON.stringify(library, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'trip-machine-presets.json';
+  a.click();
+  URL.revokeObjectURL(a.href);
+});
+document.getElementById('btn-import').addEventListener('click', () =>
+  document.getElementById('lib-file').click());
+document.getElementById('lib-file').addEventListener('change', e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const arr = JSON.parse(reader.result);
+      if (Array.isArray(arr)) { library = library.concat(arr); libPersist(); renderLib(); }
+    } catch (err) { console.error('import failed:', err); }
+  };
+  reader.readAsText(file);
+  e.target.value = '';
+});
+libLoad(); renderLib();
+
+/* ---------- morph: play the library as a setlist ----------
+   Continuous params glide between states over 12s (smoothstepped);
+   discrete choices (engines, scape, seed, patch, dna) switch at the
+   midpoint with a soft reseed so trails blend through the transition.
+   Holds each state 8s, then moves to the next, looping forever. */
+const morph = { on: false, from: null, to: null, t: 0, dur: 12, hold: 8,
+                idx: 0, phase: 'morph', switched: false };
+function applyDiscrete(s) {
+  if (s.params.scape) {
+    P.scape = s.params.scape;
+    document.getElementById('p-scape').value = P.scape;
+  }
+  [['p-mode', 'mode'], ['p-wave', 'wave'], ['p-element', 'element'], ['p-pmode', 'pmode'],
+   ['p-blend', 'blend'], ['p-modeb', 'modeb'], ['p-elemb', 'elemb'], ['p-palette', 'palette']]
+    .forEach(([id, key]) => {
+      if (s.params[key] === undefined) return;
+      const el = document.getElementById(id);
+      el.value = s.params[key];
+      el.dispatchEvent(new Event('change'));
+    });
+  if (s.patch) audio.patch = s.patch.map(c => c.slice());
+  audio.dna = s.dna ? Object.assign({}, s.dna) : {};
+  if (audio.dna.wf && audio.voices) audio.voices.forEach((v, i) => { v.osc.type = audio.dna.wf[i]; });
+  renderPatch();
+  reseed(s.seed, true);                 // soft: no canvas clear — trails carry through
+}
+function toggleMorph() {
+  const btn = document.getElementById('btn-morph');
+  if (morph.on) {
+    morph.on = false;
+    btn.textContent = '\u25B6 MORPH SET';
+    return;
+  }
+  if (library.length < 2) {
+    btn.textContent = 'NEED 2+ STATES';
+    setTimeout(() => { btn.textContent = '\u25B6 MORPH SET'; }, 1500);
+    return;
+  }
+  if (P.autodrift) toggleDrift();       // morph takes the controls
+  if (seek.on) toggleSeek();
+  morph.on = true; morph.idx = 0;
+  morph.from = snapshot();
+  morph.to = library[0].state;
+  morph.t = 0; morph.phase = 'morph'; morph.switched = false;
+  btn.textContent = '\u25A0 STOP MORPH';
+}
+function morphTick(dt) {
+  morph.t += dt;
+  if (morph.phase === 'morph') {
+    const u = Math.min(1, morph.t / morph.dur);
+    const e = u * u * (3 - 2 * u);      // smoothstep
+    sliders.forEach(name => {
+      const a = morph.from.params[name], b = morph.to.params[name];
+      if (typeof a !== 'number' || typeof b !== 'number') return;
+      const el = document.getElementById('p-' + name);
+      el.value = a + (b - a) * e;
+      el.dispatchEvent(new Event('input'));
+    });
+    if (u >= 0.5 && !morph.switched) {
+      morph.switched = true;
+      applyDiscrete(morph.to);
+    }
+    if (u >= 1) { morph.phase = 'hold'; morph.t = 0; }
+  } else if (morph.t >= morph.hold) {
+    morph.idx = (morph.idx + 1) % library.length;
+    morph.from = snapshot();
+    morph.to = library[morph.idx].state;
+    morph.t = 0; morph.phase = 'morph'; morph.switched = false;
+  }
+}
+
+/* ---------- mobile mode: no sidebar, tap = randomize ----------
+   Coarse-pointer + narrow screen → hide the rack entirely. A quick tap
+   (short, no drag) rolls a whole new world; touch-drag still warps the
+   field through the pointer modes. One floating button toggles sound
+   (browsers require an explicit gesture for audio). Drift starts on,
+   so the piece evolves by itself between taps. */
+const IS_MOBILE = (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+                  && window.innerWidth < 900;
+if (IS_MOBILE) {
+  rack.classList.add('hidden');
+  document.getElementById('toggle-rack').style.display = 'none';
+  document.getElementById('hint').style.display = 'none';
+  document.body.style.touchAction = 'none';
+  const cEl = document.getElementById('p-count');            // lighter for phone GPUs
+  cEl.value = 220; cEl.dispatchEvent(new Event('input'));
+  if (!P.autodrift) toggleDrift();                           // alive between taps
+  const sb = document.createElement('button');
+  sb.id = 'm-sound'; sb.className = 'show'; sb.textContent = '\u266A';
+  sb.title = 'sound on/off';
+  sb.addEventListener('click', ev => {
+    ev.stopPropagation();
+    toggleSound().then(() => sb.classList.toggle('on', audio.on));
+  });
+  document.body.appendChild(sb);
+  let tapT = 0, tapX = 0, tapY = 0;
+  canvas.addEventListener('pointerdown', e => {
+    tapT = performance.now(); tapX = e.clientX; tapY = e.clientY;
+  });
+  canvas.addEventListener('pointerup', e => {
+    const held = performance.now() - tapT;
+    const moved = Math.hypot(e.clientX - tapX, e.clientY - tapY);
+    if (held < 280 && moved < 14) randomizeParams();         // a tap = a new world
+  });
+}
+
+/* ---------- sound on by default ----------
+   Browsers block audio until a user gesture, so we arm a one-shot listener:
+   the FIRST interaction anywhere (click, tap, key) brings the sound up.
+   The mobile ♪ button is exempt so it stays a clean manual toggle. */
+(function armAutoSound() {
+  const arm = e => {
+    if (e && e.target && e.target.id === 'm-sound') return;   // let the button own itself
+    window.removeEventListener('pointerdown', arm);
+    window.removeEventListener('keydown', arm);
+    if (!audio.on) toggleSound().then(() => {
+      const sb = document.getElementById('m-sound');
+      if (sb) sb.classList.add('on');
+    });
+  };
+  window.addEventListener('pointerdown', arm);
+  window.addEventListener('keydown', arm);
+})();
+
+// honor reduced-motion by starting paused (user can still hit RUN)
+if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+  paused = true; pauseBtn.textContent = 'RUN';
+}
+
+reseed(seed);
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
